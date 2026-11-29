@@ -167,7 +167,8 @@ def _install_fake_runtime(
             enable_thinking: bool = False,
         ) -> str:
             _ = (tokenize, add_generation_prompt, enable_thinking)
-            return f"<|im_start|>user\n{messages[0]['content']}<|im_end|>\n<|im_start|>assistant\n<think>\n"
+            rendered_msgs = "".join(f"<|im_start|>{m['role']}\n{m['content']}<|im_end|>\n" for m in messages)
+            return f"{rendered_msgs}<|im_start|>assistant\n<think>\n"
 
         def convert_ids_to_tokens(self, ids: list[int]) -> list[str]:
             return [vocab[i] for i in ids]
@@ -186,25 +187,29 @@ def _install_fake_runtime(
                 self.llm_engine = llm_engine_factory(kwargs)
 
         def generate(self, prompts: list[str], sampling_params: Any) -> list[Any]:
-            _ = (prompts, sampling_params)
+            _ = sampling_params
             state["generate_calls"] += 1
             lp_cls = lambda tok, lp: SimpleNamespace(decoded_token=tok, logprob=lp)
-            comp = SimpleNamespace(
-                text="<think>Reason</think>\n\nA",
-                token_ids=[10, 11, 12, 13, 32],
-                finish_reason="stop",
-                logprobs=[
-                    {10: lp_cls("<think>", -0.01)},
-                    {11: lp_cls("Reason", -0.05)},
-                    {12: lp_cls("</think>", -0.02)},
-                    {13: lp_cls("\n\n", -0.01)},
-                    {
-                        32: lp_cls("A", math.log(0.75)),
-                        33: lp_cls("B", math.log(0.15)),
-                        34: lp_cls("C", math.log(0.10)),
-                    },
-                ],
-            )
+            if prompts[0].endswith("<think>\n"):
+                comp = SimpleNamespace(
+                    text="<think>Reason</think>",
+                    token_ids=[10, 11, 12],
+                    finish_reason="stop",
+                    logprobs=None,
+                )
+            else:
+                comp = SimpleNamespace(
+                    text="A",
+                    token_ids=[32],
+                    finish_reason="stop",
+                    logprobs=[
+                        {
+                            32: lp_cls("A", math.log(0.75)),
+                            33: lp_cls("B", math.log(0.15)),
+                            34: lp_cls("C", math.log(0.10)),
+                        }
+                    ],
+                )
             return [SimpleNamespace(outputs=[comp], prompt_token_ids=[1, 2, 3, 4])]
 
     class FakeSamplingParams:

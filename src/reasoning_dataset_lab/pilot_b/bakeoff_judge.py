@@ -6506,7 +6506,10 @@ def _run_bakeoff_judge_impl(
         qwen36_summary_extra["seed_derivation"] = qwen36_seed_derivation_name(
             eff_qwen36_arm, eff_qwen36_seed_variant
         )
-        qwen36_summary_extra["max_new_tokens"] = resolve_qwen36_max_new_tokens(require_explicit=is_real_qwen36)
+        qwen36_summary_extra["max_new_tokens"] = resolve_qwen36_arm_max_new_tokens(
+            eff_qwen36_arm,
+            resolve_qwen36_max_new_tokens(require_explicit=is_real_qwen36),
+        )
         qwen36_summary_extra["seed_variant"] = eff_qwen36_seed_variant_recorded
         qwen36_summary_extra["thinking_length_quantiles"] = thinking_length_quantiles
         qwen36_summary_extra["generated_length_quantiles"] = generated_length_quantiles
@@ -7000,7 +7003,7 @@ def run_qwen36_arms_job(
             expected_canary_rows=exp_can,
             expected_repeats=repeats_by_arm[arm],
             expected_seed_variant=eff_seed_variant_recorded,
-            expected_max_new_tokens=eff_max_new_tokens,
+            expected_max_new_tokens=resolve_qwen36_arm_max_new_tokens(arm, eff_max_new_tokens),
         )
         if existing_done is not None:
             _clear_qwen36_arm_incomplete_markers(arm_dir)
@@ -10118,17 +10121,23 @@ QWEN36_THINK_OPEN_TAG = "<think>"
 QWEN36_THINK_CLOSE_TAG = "</think>"
 QWEN36_THINKING_PROMPT_SUFFIX = "<think>\n"
 QWEN36_EMPTY_CLOSED_THINK_BLOCK = "<think>\n\n</think>\n\n"
+QWEN36_POST_THINK_DELIMITER = "\n\n"
+QWEN36_READOUT_MAX_TOKENS = 1
+QWEN36_STAGE2_RESERVED_TOKENS = 3
+QWEN36_READOUT_MODE_TWO_STAGE = "two_stage_after_think"
+QWEN36_READOUT_MODE_SINGLE_TOKEN = "single_token_after_empty_think"
 QWEN36_NOTHINK_LONG_REPLY_TOKEN_THRESHOLD = 64
 QWEN36_NOTHINK_PROMPT_SUFFIX_MISMATCH = "QWEN36_NOTHINK_PROMPT_SUFFIX_MISMATCH"
 QWEN36_NOTHINK_THINK_TAG_GENERATED = "QWEN36_NOTHINK_THINK_TAG_GENERATED"
-# Qwen/Qwen3.6-35B-A3B @ 345d467b117d1fd5eda9b879a5988de9ae5f47a7 README.md:663, 1004-1005
-# ("Best Practices" -> "Sampling Parameters" -> "Thinking mode for general tasks").
+# Qwen/Qwen3.6-35B-A3B @ 345d467b117d1fd5eda9b879a5988de9ae5f47a7 README.md
+# ("Best Practices" -> "Sampling Parameters" -> Thinking mode for precise reasoning tasks:
+# T=0.6, top_p=0.95, top_k=20, min_p=0.0, presence_penalty=0.0, repetition_penalty=1.0).
 QWEN36_THINKING_SAMPLING: dict[str, float | int] = {
-    "temperature": 1.0,
+    "temperature": 0.6,
     "top_p": 0.95,
     "top_k": 20,
     "min_p": 0.0,
-    "presence_penalty": 1.5,
+    "presence_penalty": 0.0,
     "repetition_penalty": 1.0,
 }
 # Qwen/Qwen3.6-35B-A3B @ 345d467b117d1fd5eda9b879a5988de9ae5f47a7 README.md:663-665, 1004-1009 has no greedy row;
@@ -10156,8 +10165,11 @@ QWEN36_NOTHINK_CARD_SAMPLING: dict[str, float | int] = {
     "repetition_penalty": 1.0,
 }
 # Fixed-sampler non-thinking arm reusing QWEN36_THINKING_SAMPLING
-# (Qwen/Qwen3.6-35B-A3B @ 345d467b117d1fd5eda9b879a5988de9ae5f47a7 README.md:663, 1004-1005).
+# (Qwen/Qwen3.6-35B-A3B @ 345d467b117d1fd5eda9b879a5988de9ae5f47a7 README.md).
 QWEN36_NOTHINK_MATCHED_SAMPLING: dict[str, float | int] = QWEN36_THINKING_SAMPLING
+# Stage-2 post-</think> single-token readout greedy sampling (T=0.0, top_p=1.0, top_k=0, min_p=0.0,
+# presence_penalty=0.0, repetition_penalty=1.0, seed=None).
+QWEN36_STAGE2_READOUT_SAMPLING: dict[str, float | int] = dict(QWEN36_NOTHINK_GREEDY_SAMPLING)
 QWEN36_SAMPLING_BY_ARM: dict[str, dict[str, float | int]] = {
     QWEN36_THINKING_ARM: QWEN36_THINKING_SAMPLING,
     QWEN36_NOTHINK_GREEDY_ARM: QWEN36_NOTHINK_GREEDY_SAMPLING,
@@ -11088,6 +11100,19 @@ def resolve_qwen36_max_new_tokens(
     return val
 
 
+def resolve_qwen36_arm_max_new_tokens(
+    arm: str | None = None,
+    configured_max_new_tokens: int | None = None,
+) -> int:
+    """Return effective per-call `max_new_tokens` for `arm` (1 for all `nothink-*` arms)."""
+    eff_arm = resolve_qwen36_arm(arm)
+    if eff_arm in QWEN36_NON_THINKING_ARMS:
+        return QWEN36_READOUT_MAX_TOKENS
+    if configured_max_new_tokens is not None:
+        return int(configured_max_new_tokens)
+    return resolve_qwen36_max_new_tokens()
+
+
 def normalize_qwen36_seed_variant(raw_value: str | None) -> str | None:
     """Validate an optional `RDLAB_QWEN36_SEED_VARIANT` string, returning `None` when unset or empty."""
     if raw_value is None or raw_value == "":
@@ -11653,7 +11678,11 @@ def qwen36_row_fields(
         "finish_reason": stop_rsn,
         "call_seed": call_seed_val,
         "seed_variant": recorded_seed_variant,
-        "max_new_tokens": resp.max_new_tokens_used if resp.max_new_tokens_used is not None else resolve_qwen36_max_new_tokens(),
+        "max_new_tokens": (
+            resp.max_new_tokens_used
+            if resp.max_new_tokens_used is not None
+            else resolve_qwen36_arm_max_new_tokens(recorded_arm)
+        ),
         "library_pins": pins_out,
     }
     if recorded_arm in QWEN36_REPEATABLE_ARMS:
@@ -11664,15 +11693,19 @@ def qwen36_row_fields(
 class Qwen36ChoiceAdapter(BaseJudgeAdapter):
     """Adapter for `Qwen/Qwen3.6-35B-A3B` on `three_way_contradicted` (thinking and non-thinking arms).
 
-    Sends the exact user message content that `mu-judge` and `nemotron-3-nano-4b` receive (`render_three_way_choice_user_content`),
-    with no system prompt, no added instruction, and no suffix. Thinking is toggled strictly through the tokenizer's
-    `apply_chat_template(..., enable_thinking=...)` switch.
+    Sends the exact system + user message pair that `mu-judge` receives (`MuJudgeAdapter.SYSTEM_PROMPT` +
+    `render_three_way_choice_user_content`), byte-identical across all Qwen3.6 arms, with no added instruction
+    or suffix. Thinking is toggled strictly through the tokenizer's `apply_chat_template(..., enable_thinking=...)`
+    switch; the `thinking` arm runs a two-stage vLLM readout (`</think>` stop + native `\\n\\n` boundary -> 1-token
+    greedy logprob readout), while `nothink-*` arms run a 1-token readout after `<think>\\n\\n</think>\\n\\n`.
 
     Multi-token label handling: `three_way_contradicted` asks for one option letter (`A`, `B`, or `C`), each a single
     token. Log-probabilities are extracted solely at the first non-whitespace answer token and normalized over
     the three option letters via `compute_three_way_choice_probs`. Any multi-token response after `</think>` (more than
     one whitespace-delimited token or a multi-token word outside `{a, b, c}`) is marked `unparseable`.
     """
+
+    SYSTEM_PROMPT: str = MuJudgeAdapter.SYSTEM_PROMPT
 
     def __init__(self, spec: JudgeSpec | None = None) -> None:
         super().__init__(spec if spec is not None else JUDGE_SPECS[QWEN36_JUDGE_ID])
@@ -11736,18 +11769,29 @@ class Qwen36ChoiceAdapter(BaseJudgeAdapter):
         user_content = render_three_way_choice_user_content(
             self.spec.judge_id, ordered_material, item.claim, pass_mode
         )
-        msgs = ({"role": "user", "content": user_content},)
+        msgs = (
+            {"role": "system", "content": self.SYSTEM_PROMPT},
+            {"role": "user", "content": user_content},
+        )
         eff_arm = resolve_qwen36_arm(arm)
         enable_thinking = eff_arm == QWEN36_THINKING_ARM
         suffix = QWEN36_THINKING_PROMPT_SUFFIX if enable_thinking else QWEN36_EMPTY_CLOSED_THINK_BLOCK
-        rendered = f"<|im_start|>user\n{user_content}<|im_end|>\n<|im_start|>assistant\n{suffix}"
+        rendered = (
+            f"<|im_start|>system\n{self.SYSTEM_PROMPT}<|im_end|>\n"
+            f"<|im_start|>user\n{user_content}<|im_end|>\n"
+            f"<|im_start|>assistant\n{suffix}"
+        )
         seed_variant = resolve_qwen36_seed_variant()
         recorded_seed_variant = seed_variant if seed_variant is not None else QWEN36_SEED_VARIANT_UNSET
+        configured_max = resolve_qwen36_max_new_tokens()
         payload: dict[str, Any] = {
             "arm": eff_arm,
             "enable_thinking": enable_thinking,
+            "readout_mode": (
+                QWEN36_READOUT_MODE_TWO_STAGE if enable_thinking else QWEN36_READOUT_MODE_SINGLE_TOKEN
+            ),
             "sampling": dict(QWEN36_SAMPLING_BY_ARM[eff_arm]),
-            "max_new_tokens": resolve_qwen36_max_new_tokens(),
+            "max_new_tokens": resolve_qwen36_arm_max_new_tokens(eff_arm, configured_max),
             "call_seed": derive_qwen36_call_seed(
                 item.item_id,
                 order,
@@ -11757,6 +11801,9 @@ class Qwen36ChoiceAdapter(BaseJudgeAdapter):
             ),
             "seed_variant": recorded_seed_variant,
         }
+        if enable_thinking:
+            payload["stage1_sampling"] = dict(QWEN36_THINKING_SAMPLING)
+            payload["stage2_sampling"] = dict(QWEN36_STAGE2_READOUT_SAMPLING)
         if eff_arm in QWEN36_REPEATABLE_ARMS:
             payload["repeat_index"] = int(repeat_index)
         return AssembledPrompt(
@@ -13558,10 +13605,10 @@ class VllmJudgeTransport:
         return digest
 
     def ensure_arm_metadata_loaded(self, spec: JudgeSpec, arm: str) -> None:
-        """Ensure tokenizer and non-thinking token IDs are populated for `arm` on a shared engine load."""
-        if arm in QWEN36_NON_THINKING_ARMS:
-            self._ensure_tokenizer_loaded(spec)
-            self._ensure_nothink_token_ids_loaded()
+        """Ensure tokenizer and think-tag token IDs are populated for `arm` on a shared engine load."""
+        _ = arm
+        self._ensure_tokenizer_loaded(spec)
+        self._ensure_nothink_token_ids_loaded()
 
     def _ensure_tokenizer_loaded(self, spec: JudgeSpec) -> None:
         if self._tokenizer is not None:
@@ -13658,13 +13705,7 @@ class VllmJudgeTransport:
         max_model_len = QWEN36_PROMPT_TOKEN_CAP + max_new_tokens
         max_num_batched_tokens = compute_qwen36_max_num_batched_tokens(max_model_len)
         self._ensure_tokenizer_loaded(spec)
-        configured_arms = resolve_qwen36_arms()
-        if (
-            configured_arms is not None
-            or resolve_qwen36_arm() in QWEN36_NON_THINKING_ARMS
-            or resolve_qwen36_canary_calls(arm=QWEN36_NOTHINK_GREEDY_ARM) > 0
-        ):
-            self._ensure_nothink_token_ids_loaded()
+        self._ensure_nothink_token_ids_loaded()
         if not self.device.lower().startswith("cpu"):
             self._compute_cap_info = prepare_qwen36_no_compile_process_env(device=self.device)
         configured_jit_log = os.environ.get(QWEN36_FLASHINFER_JIT_BUILD_LOG_ENV_VAR, "").strip()
@@ -13819,6 +13860,171 @@ class VllmJudgeTransport:
             for tid, lp, tok_str in items[:20]
         )
 
+    def _run_vllm_generate(self, prompts: Sequence[str], sampling_params: Any) -> Any:
+        assert self._llm is not None
+        try:
+            outputs = self._llm.generate(list(prompts), sampling_params=sampling_params)
+        except Exception as gen_exc:
+            self.verify_no_build_entered(chain_from=gen_exc)
+            raise
+        self.verify_no_build_entered()
+        return outputs
+
+    @staticmethod
+    def _normalize_single_token_finish(raw_finish: str) -> tuple[DoneReason, str]:
+        if raw_finish == "abort":
+            return "abort", "abort"
+        stop_reason = "stop" if raw_finish in ("", "length", "stop") else raw_finish
+        return "stop", stop_reason
+
+    @staticmethod
+    def _first_non_ws_index(tokens: Sequence[str]) -> int | None:
+        return next((idx for idx, tok in enumerate(tokens) if tok.strip()), None)
+
+    def _sampling_params_from_dict(
+        self,
+        SamplingParams: Any,
+        sampling_dict: Mapping[str, float | int],
+        *,
+        max_tokens: int,
+        seed: int | None,
+        logprobs: int | None,
+        **extra: Any,
+    ) -> Any:
+        return SamplingParams(
+            temperature=float(sampling_dict["temperature"]),
+            top_p=float(sampling_dict["top_p"]),
+            top_k=int(sampling_dict["top_k"]),
+            min_p=float(sampling_dict["min_p"]),
+            presence_penalty=float(sampling_dict["presence_penalty"]),
+            repetition_penalty=float(sampling_dict["repetition_penalty"]),
+            max_tokens=max_tokens,
+            seed=seed,
+            logprobs=logprobs,
+            **extra,
+        )
+
+    def _run_thinking_two_stage(
+        self,
+        spec: JudgeSpec,
+        prompt: AssembledPrompt,
+        rendered_prompt: str,
+        checked_tok_ids: list[int],
+        *,
+        SamplingParams: Any,
+        sampling_dict: Mapping[str, float | int],
+        max_new_tokens: int,
+        call_seed: int | None,
+    ) -> dict[str, Any]:
+        stage1_budget = int(max_new_tokens) - QWEN36_STAGE2_RESERVED_TOKENS
+        if stage1_budget <= 0:
+            raise refused_error(
+                "BAKEOFF_MAX_NEW_TOKENS_INVALID",
+                (
+                    f"max_new_tokens={max_new_tokens} for {spec.judge_id} ({prompt.item_id}/{prompt.order}) "
+                    f"must exceed QWEN36_STAGE2_RESERVED_TOKENS ({QWEN36_STAGE2_RESERVED_TOKENS})."
+                ),
+                f"Pass {QWEN36_MAX_NEW_TOKENS_ENV_VAR} > {QWEN36_STAGE2_RESERVED_TOKENS} (e.g. 2048).",
+            )
+        self._ensure_nothink_token_ids_loaded()
+        close_ids = self._think_close_token_ids or ()
+        stage1_stop_kw: dict[str, Any] = {"include_stop_str_in_output": True}
+        if len(close_ids) == 1:
+            stage1_stop_kw["stop_token_ids"] = [int(close_ids[0])]
+        else:
+            stage1_stop_kw["stop"] = [QWEN36_THINK_CLOSE_TAG]
+        stage1_params = self._sampling_params_from_dict(
+            SamplingParams,
+            sampling_dict,
+            max_tokens=stage1_budget,
+            seed=call_seed,
+            logprobs=None,
+            **stage1_stop_kw,
+        )
+        outputs1 = self._run_vllm_generate([rendered_prompt], stage1_params)
+        req_out1 = outputs1[0]
+        comp1 = req_out1.outputs[0]
+        prompt_tok_ids = getattr(req_out1, "prompt_token_ids", None)
+        in_tok_ids = [int(x) for x in prompt_tok_ids] if prompt_tok_ids is not None else list(checked_tok_ids)
+        s1_text = str(getattr(comp1, "text", ""))
+        s1_tok_ids = tuple(int(tid) for tid in getattr(comp1, "token_ids", ()))
+        s1_tokens = tuple(self._decode_token_id(tid) for tid in s1_tok_ids)
+        s1_raw_finish = str(getattr(comp1, "finish_reason", None) or "")
+        if not s1_raw_finish:
+            s1_raw_finish = "length" if len(s1_tok_ids) >= stage1_budget else "stop"
+
+        close_idx = self._find_close_think_index(s1_tokens)
+        has_close = close_idx is not None or QWEN36_THINK_CLOSE_TAG in s1_text
+        if s1_raw_finish == "abort" or not has_close:
+            if s1_raw_finish == "abort":
+                done_reason: DoneReason = "abort"
+                stop_reason = "abort"
+            elif s1_raw_finish == "length":
+                done_reason = "length"
+                stop_reason = "max_new_tokens"
+            else:
+                done_reason = "stop"
+                stop_reason = s1_raw_finish or "stop"
+            return {
+                "raw_text": s1_text,
+                "token_ids": s1_tok_ids,
+                "tokens": s1_tokens,
+                "in_tok_ids": in_tok_ids,
+                "thinking_token_count": len(s1_tok_ids),
+                "verdict_top_logprobs": (),
+                "done_reason": done_reason,
+                "stop_reason": stop_reason,
+                "stage1_budget": stage1_budget,
+                "stage1_token_count": len(s1_tok_ids),
+                "stage2_token_count": 0,
+            }
+
+        stage1_tok_ids = s1_tok_ids[: close_idx + 1] if close_idx is not None else s1_tok_ids
+        stage1_tokens = s1_tokens[: close_idx + 1] if close_idx is not None else s1_tokens
+        close_pos = s1_text.rfind(QWEN36_THINK_CLOSE_TAG)
+        stage1_text = (
+            s1_text[: close_pos + len(QWEN36_THINK_CLOSE_TAG)]
+            if close_pos >= 0
+            else "".join(stage1_tokens)
+        )
+        # Continue immediately at the native `</think>\n\n` template boundary with 1-token greedy logprobs.
+        stage2_prompt = f"{rendered_prompt}{stage1_text}{QWEN36_POST_THINK_DELIMITER}"
+        stage2_params = self._sampling_params_from_dict(
+            SamplingParams,
+            QWEN36_STAGE2_READOUT_SAMPLING,
+            max_tokens=QWEN36_READOUT_MAX_TOKENS,
+            seed=None,
+            logprobs=20,
+        )
+        outputs2 = self._run_vllm_generate([stage2_prompt], stage2_params)
+        comp2 = outputs2[0].outputs[0]
+        s2_text = str(getattr(comp2, "text", ""))
+        s2_tok_ids = tuple(int(tid) for tid in getattr(comp2, "token_ids", ()))
+        s2_tokens = tuple(self._decode_token_id(tid) for tid in s2_tok_ids)
+        comp2_logprobs = getattr(comp2, "logprobs", None) or ()
+        s2_label_pos = self._first_non_ws_index(s2_tokens)
+        verdict_top_logprobs = (
+            self._extract_top_logprobs(comp2_logprobs[s2_label_pos])
+            if s2_label_pos is not None and s2_label_pos < len(comp2_logprobs)
+            else ()
+        )
+        s2_raw_finish = str(getattr(comp2, "finish_reason", None) or "")
+        done_reason, stop_reason = self._normalize_single_token_finish(s2_raw_finish)
+        # Exclude injected stage-2 delimiter (`\n\n`) from `tokens` / `token_ids` so token counts equal stage1 + stage2.
+        return {
+            "raw_text": f"{stage1_text}{QWEN36_POST_THINK_DELIMITER}{s2_text}",
+            "token_ids": stage1_tok_ids + s2_tok_ids,
+            "tokens": stage1_tokens + s2_tokens,
+            "in_tok_ids": in_tok_ids,
+            "thinking_token_count": len(stage1_tok_ids),
+            "verdict_top_logprobs": verdict_top_logprobs,
+            "done_reason": done_reason,
+            "stop_reason": stop_reason,
+            "stage1_budget": stage1_budget,
+            "stage1_token_count": len(stage1_tok_ids),
+            "stage2_token_count": len(s2_tok_ids),
+        }
+
     def generate(self, spec: JudgeSpec, prompt: AssembledPrompt, *, seed: int) -> JudgeTransportResponse:
         _ = seed  # Qwen3.6 sampling seed depends solely on (item_id, order, arm, repeat_index, seed_variant).
         rendered_prompt, checked_tok_ids = self.check_prompt_within_cap(spec, prompt)
@@ -13836,7 +14042,10 @@ class VllmJudgeTransport:
         from vllm import SamplingParams
 
         arm, enable_thinking, repeat_index = self._prompt_arm_and_repeat(prompt)
-        max_new_tokens = resolve_qwen36_max_new_tokens(require_explicit=is_real_mode(self.window_mode))
+        configured_max_new_tokens = resolve_qwen36_max_new_tokens(
+            require_explicit=is_real_mode(self.window_mode)
+        )
+        max_new_tokens = resolve_qwen36_arm_max_new_tokens(arm, configured_max_new_tokens)
         seed_variant = resolve_qwen36_seed_variant()
         recorded_seed_variant = seed_variant if seed_variant is not None else QWEN36_SEED_VARIANT_UNSET
         call_seed = derive_qwen36_call_seed(
@@ -13847,6 +14056,11 @@ class VllmJudgeTransport:
             repeat_index=repeat_index,
         )
         sampling_dict = dict(QWEN36_SAMPLING_BY_ARM[arm])
+        readout_mode = (
+            QWEN36_READOUT_MODE_TWO_STAGE if enable_thinking else QWEN36_READOUT_MODE_SINGLE_TOKEN
+        )
+        t0 = time.monotonic()
+        stage1_meta: dict[str, Any] | None = None
         if not enable_thinking:
             self._ensure_nothink_token_ids_loaded()
             expected_suffix = self._empty_closed_think_token_ids or ()
@@ -13860,41 +14074,22 @@ class VllmJudgeTransport:
                     f"Rendered non-thinking prompt for {spec.judge_id} ({prompt.item_id}/{prompt.order}) does not end with empty closed think block token ids {list(expected_suffix)}.",
                     "Ensure the tokenizer chat template emits '<think>\\n\\n</think>\\n\\n' when enable_thinking=False.",
                 )
-        sampling_params = SamplingParams(
-            temperature=float(sampling_dict["temperature"]),
-            top_p=float(sampling_dict["top_p"]),
-            top_k=int(sampling_dict["top_k"]),
-            min_p=float(sampling_dict["min_p"]),
-            presence_penalty=float(sampling_dict["presence_penalty"]),
-            repetition_penalty=float(sampling_dict["repetition_penalty"]),
-            max_tokens=max_new_tokens,
-            seed=call_seed,
-            logprobs=20,
-        )
-
-        t0 = time.monotonic()
-        try:
-            outputs = self._llm.generate([rendered_prompt], sampling_params=sampling_params)
-        except Exception as gen_exc:
-            self.verify_no_build_entered(chain_from=gen_exc)
-            raise
-        self.verify_no_build_entered()
-        elapsed = max(0.0001, time.monotonic() - t0)
-
-        req_out = outputs[0]
-        comp = req_out.outputs[0]
-        raw_text = str(getattr(comp, "text", ""))
-        token_ids = tuple(int(tid) for tid in getattr(comp, "token_ids", ()))
-        tokens = tuple(self._decode_token_id(tid) for tid in token_ids)
-
-        prompt_tok_ids = getattr(req_out, "prompt_token_ids", None)
-        if prompt_tok_ids is not None:
-            in_tok_ids = [int(x) for x in prompt_tok_ids]
-        else:
-            in_tok_ids = list(checked_tok_ids)
-
-        if not enable_thinking:
-            expected_suffix = self._empty_closed_think_token_ids or ()
+            sampling_params = self._sampling_params_from_dict(
+                SamplingParams,
+                sampling_dict,
+                max_tokens=max_new_tokens,
+                seed=call_seed,
+                logprobs=20,
+            )
+            outputs = self._run_vllm_generate([rendered_prompt], sampling_params)
+            elapsed = max(0.0001, time.monotonic() - t0)
+            req_out = outputs[0]
+            comp = req_out.outputs[0]
+            raw_text = str(getattr(comp, "text", ""))
+            token_ids = tuple(int(tid) for tid in getattr(comp, "token_ids", ()))
+            tokens = tuple(self._decode_token_id(tid) for tid in token_ids)
+            prompt_tok_ids = getattr(req_out, "prompt_token_ids", None)
+            in_tok_ids = [int(x) for x in prompt_tok_ids] if prompt_tok_ids is not None else list(checked_tok_ids)
             if (
                 not expected_suffix
                 or len(in_tok_ids) < len(expected_suffix)
@@ -13923,38 +14118,35 @@ class VllmJudgeTransport:
                     "Abort non-thinking window immediately; generated think tags are forbidden with enable_thinking=False.",
                 )
             thinking_token_count = 0
-            label_pos: int | None = None
-            for idx, tok in enumerate(tokens):
-                if tok.strip():
-                    label_pos = idx
-                    break
+            label_pos = self._first_non_ws_index(tokens)
+            comp_logprobs = getattr(comp, "logprobs", None) or ()
+            verdict_top_logprobs = (
+                self._extract_top_logprobs(comp_logprobs[label_pos])
+                if label_pos is not None and label_pos < len(comp_logprobs)
+                else ()
+            )
+            raw_finish = str(getattr(comp, "finish_reason", None) or "")
+            done_reason, stop_reason = self._normalize_single_token_finish(raw_finish)
         else:
-            close_idx = self._find_close_think_index(tokens)
-            thinking_token_count = (close_idx + 1) if close_idx is not None else len(token_ids)
-            label_pos = None
-            if close_idx is not None:
-                for idx in range(close_idx + 1, len(tokens)):
-                    if tokens[idx].strip():
-                        label_pos = idx
-                        break
-
-        comp_logprobs = getattr(comp, "logprobs", None) or ()
-        verdict_top_logprobs = (
-            self._extract_top_logprobs(comp_logprobs[label_pos])
-            if label_pos is not None and label_pos < len(comp_logprobs)
-            else ()
-        )
-
-        raw_finish = str(getattr(comp, "finish_reason", None) or "")
-        if not raw_finish:
-            raw_finish = "length" if len(token_ids) >= max_new_tokens else "stop"
-        if raw_finish == "length":
-            done_reason: DoneReason = "length"
-        elif raw_finish == "abort":
-            done_reason = "abort"
-        else:
-            done_reason = "stop"
-        stop_reason = "max_new_tokens" if done_reason == "length" else raw_finish
+            stage1_meta = self._run_thinking_two_stage(
+                spec,
+                prompt,
+                rendered_prompt,
+                checked_tok_ids,
+                SamplingParams=SamplingParams,
+                sampling_dict=sampling_dict,
+                max_new_tokens=max_new_tokens,
+                call_seed=call_seed,
+            )
+            elapsed = max(0.0001, time.monotonic() - t0)
+            raw_text = stage1_meta["raw_text"]
+            token_ids = stage1_meta["token_ids"]
+            tokens = stage1_meta["tokens"]
+            in_tok_ids = stage1_meta["in_tok_ids"]
+            thinking_token_count = stage1_meta["thinking_token_count"]
+            verdict_top_logprobs = stage1_meta["verdict_top_logprobs"]
+            done_reason = stage1_meta["done_reason"]
+            stop_reason = stage1_meta["stop_reason"]
 
         library_pins: dict[str, Any] = {
             "transport": "VllmJudgeTransport",
@@ -13967,6 +14159,7 @@ class VllmJudgeTransport:
             "dtype": self.torch_dtype,
             "arm": arm,
             "enable_thinking": enable_thinking,
+            "readout_mode": readout_mode,
             "language_model_only": True,
             "max_model_len": int(self._max_model_len),
             "max_num_seqs": QWEN36_MAX_NUM_SEQS,
@@ -13984,6 +14177,13 @@ class VllmJudgeTransport:
             "call_seed": call_seed,
             "seed_variant": recorded_seed_variant,
         }
+        if stage1_meta is not None:
+            library_pins["stage1_max_tokens"] = stage1_meta["stage1_budget"]
+            library_pins["stage2_reserved_tokens"] = QWEN36_STAGE2_RESERVED_TOKENS
+            library_pins["stage2_delimiter"] = QWEN36_POST_THINK_DELIMITER
+            library_pins["stage2_sampling"] = dict(QWEN36_STAGE2_READOUT_SAMPLING)
+            library_pins["stage1_token_count"] = stage1_meta["stage1_token_count"]
+            library_pins["stage2_token_count"] = stage1_meta["stage2_token_count"]
         if arm in QWEN36_REPEATABLE_ARMS:
             library_pins["repeat_index"] = repeat_index
         if isinstance(self._prebuilt_jit_cache_info, Mapping):
@@ -14036,8 +14236,12 @@ def qwen36_fake_response(
         repeat_index=repeat_index,
     )
     sampling_dict = dict(QWEN36_SAMPLING_BY_ARM[arm])
-    max_new_tokens = resolve_qwen36_max_new_tokens()
-    max_model_len = QWEN36_PROMPT_TOKEN_CAP + max_new_tokens
+    configured_max_new_tokens = resolve_qwen36_max_new_tokens()
+    max_new_tokens = resolve_qwen36_arm_max_new_tokens(arm, configured_max_new_tokens)
+    max_model_len = QWEN36_PROMPT_TOKEN_CAP + configured_max_new_tokens
+    readout_mode = (
+        QWEN36_READOUT_MODE_TWO_STAGE if enable_thinking else QWEN36_READOUT_MODE_SINGLE_TOKEN
+    )
     pins_extra: dict[str, Any] = {
         "backend": "vllm",
         "vllm": "0.34.0 (pinned-not-loaded)",
@@ -14045,6 +14249,7 @@ def qwen36_fake_response(
         "transformers": "5.22.2 (pinned-not-loaded)",
         "arm": arm,
         "enable_thinking": enable_thinking,
+        "readout_mode": readout_mode,
         "language_model_only": True,
         "max_model_len": max_model_len,
         "max_num_seqs": QWEN36_MAX_NUM_SEQS,
@@ -14062,6 +14267,11 @@ def qwen36_fake_response(
         "call_seed": call_seed,
         "seed_variant": recorded_seed_variant,
     }
+    if enable_thinking:
+        pins_extra["stage1_max_tokens"] = max(0, max_new_tokens - QWEN36_STAGE2_RESERVED_TOKENS)
+        pins_extra["stage2_reserved_tokens"] = QWEN36_STAGE2_RESERVED_TOKENS
+        pins_extra["stage2_delimiter"] = QWEN36_POST_THINK_DELIMITER
+        pins_extra["stage2_sampling"] = dict(QWEN36_STAGE2_READOUT_SAMPLING)
     if arm in QWEN36_REPEATABLE_ARMS:
         pins_extra["repeat_index"] = repeat_index
     rep_arg: int | None = repeat_index if arm in QWEN36_REPEATABLE_ARMS else None
@@ -14161,8 +14371,13 @@ def qwen36_fake_response(
         )
     extra_steps = [f"step_{i}" for i in range(6 + (h_bytes[5] % 12))]
     think_tokens = ("<think>", "Checking", "STATE", "for", prompt.item_id, prompt.order, *extra_steps, "</think>")
-    all_tokens = (*think_tokens, "\n", chosen_letter)
-    raw_text = f"<think>Checking STATE for {prompt.item_id} {prompt.order} {' '.join(extra_steps)}.</think>\n{chosen_letter}"
+    all_tokens = (*think_tokens, chosen_letter)
+    raw_text = (
+        f"<think>Checking STATE for {prompt.item_id} {prompt.order} {' '.join(extra_steps)}."
+        f"</think>{QWEN36_POST_THINK_DELIMITER}{chosen_letter}"
+    )
+    pins_extra["stage1_token_count"] = len(think_tokens)
+    pins_extra["stage2_token_count"] = 1
     return make_resp(
         raw_text=raw_text,
         tokens=all_tokens,
