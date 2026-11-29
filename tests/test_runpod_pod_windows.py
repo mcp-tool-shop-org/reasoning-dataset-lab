@@ -9,6 +9,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import time
 from typing import Any
 
 import pytest
@@ -21,13 +22,14 @@ if str(REPO_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "src"))
 
 import offrig_host  # noqa: E402
+import runpod_pod_sequence  # noqa: E402
 import runpod_pod_windows  # noqa: E402
 import vm_judges  # noqa: E402
 from reasoning_dataset_lab.pilot_b import bakeoff_judge  # noqa: E402
 from reasoning_dataset_lab.pilot_b.bakeoff_part import run_bakeoff_part_build  # noqa: E402
 
 # CAL-nf's default wall is 18,000 s since 2026-11-28 (Carbon ruling). With it the default 4-window counted
-# sequence (64,500 s) exceeds the locked $45 worst case, so stub sequence tests pin CAL-nf to the 6,000 s floor.
+# sequence (64,500 s) exceeds the old $45 worst case (default ceiling is now $55), so stub sequence tests pin CAL-nf to the 6,000 s floor.
 _CAL_NF_FLOOR_ARGS: tuple[str, ...] = ("--cal-nf-wall-seconds", "6000")
 
 
@@ -1918,7 +1920,8 @@ def test_targeted_fix_6_poll_fallback_timeout_stops_pod_job_before_next_window(t
     runs_local = tmp_path / "t6_runs"
     (stage_dir / "_stub_offrig").mkdir(parents=True, exist_ok=True)
     clock_file = tmp_path / "fake_clock.txt"
-    clock_file.write_text("1795800000\n", encoding="utf-8")
+    # Relative to the real clock: the sequence compares it with the real UTC date, so a fixed epoch goes stale.
+    clock_file.write_text(f"{int(time.time())}\n", encoding="utf-8")
     fake_cfg = stage_dir / "_stub_offrig" / "fake_cfg.json"
     fake_cfg.write_text(
         json.dumps(
@@ -2476,6 +2479,12 @@ def _install_real_mode_pod_harness(
         if k == "VM_DRYRUN" or k.startswith("FAKE_COLAB_") or k.startswith("RDLAB_") or vm_judges.is_forbidden_counted_test_hook(k):
             monkeypatch.delenv(k, raising=False)
 
+    # The Qwen3.6 shim step needs a CUDA toolkit root with include/. CPU-only runners have none, so give it a synthetic one.
+    synthetic_cuda = tmp_path / "synthetic_cuda_home"
+    (synthetic_cuda / "include").mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("CUDA_HOME", str(synthetic_cuda))
+    monkeypatch.delenv("CUDA_PATH", raising=False)
+
     calls: dict[str, list[Any]] = {
         "nvidia_smi": [],
         "gate": [],
@@ -3022,3 +3031,24 @@ def test_ensure_uv_venv_synced_reused_venv_sync_failure_rebuilds_once(tmp_path: 
     with pytest.raises(vm_judges.VmSubprocessError):
         vm_judges.ensure_uv_venv_synced(vdir, venv_cmd, [sync_cmd], env={})
     assert ran == [sync_cmd, clear_cmd, sync_cmd]
+
+
+def test_default_counted_worst_case_fits_default_ceiling() -> None:
+    """The default 4-window counted sequence must fit the default --max-worst-case-usd, or a bare invocation refuses itself."""
+    total_wall = (
+        runpod_pod_sequence.DEFAULT_PROOF_WALL_SECONDS
+        + runpod_pod_sequence.DEFAULT_CAL_WALL_SECONDS
+        + runpod_pod_sequence.DEFAULT_CAL_NF_WALL_SECONDS
+        + runpod_pod_sequence.DEFAULT_HOLD_WALL_SECONDS
+    )
+    plan = offrig_host.compute_local_plan_worst_case(
+        wall_seconds=total_wall,
+        max_price_hr=runpod_pod_sequence.DEFAULT_MAX_PRICE_HR,
+        launch_wait_minutes=runpod_pod_sequence.DEFAULT_LAUNCH_WAIT_MINUTES,
+        image_pull_setup_seconds=runpod_pod_sequence.DEFAULT_IMAGE_PULL_SETUP_SECONDS,
+        fetch_allowance_seconds=runpod_pod_sequence.DEFAULT_COUNTED_FETCH_ALLOWANCE_SECONDS,
+        shutdown_reserve_seconds=runpod_pod_sequence.DEFAULT_COUNTED_SHUTDOWN_RESERVE_SECONDS,
+        max_worst_case_usd=runpod_pod_sequence.DEFAULT_MAX_WORST_CASE_USD,
+    )
+    assert plan["worst_case_usd"] <= runpod_pod_sequence.DEFAULT_MAX_WORST_CASE_USD
+    assert plan["within_max_worst_case"] is True
