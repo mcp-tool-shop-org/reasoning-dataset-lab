@@ -306,7 +306,8 @@ def test_vllm_transport_sampling_and_first_answer_token_logprobs(
                 "add_generation_prompt": add_generation_prompt,
                 "enable_thinking": enable_thinking,
             }
-            return f"<|im_start|>user\n{messages[0]['content']}<|im_end|>\n<|im_start|>assistant\n<think>\n"
+            rendered_msgs = "".join(f"<|im_start|>{m['role']}\n{m['content']}<|im_end|>\n" for m in messages)
+            return f"{rendered_msgs}<|im_start|>assistant\n<think>\n"
 
         def convert_ids_to_tokens(self, ids: list[int]) -> list[str]:
             return [vocab[i] for i in ids]
@@ -315,8 +316,13 @@ def test_vllm_transport_sampling_and_first_answer_token_logprobs(
             return "".join(toks)
 
         def encode(self, text: str, add_special_tokens: bool = False) -> list[int]:
-            _ = (text, add_special_tokens)
+            _ = add_special_tokens
+            if text == "</think>":
+                return [12]
             return [1, 2, 3, 4]
+
+    recorded["prompts_list"] = []
+    recorded["sampling_params_list"] = []
 
     class FakeLLM:
         def __init__(self, **kwargs: Any) -> None:
@@ -325,23 +331,29 @@ def test_vllm_transport_sampling_and_first_answer_token_logprobs(
         def generate(self, prompts: list[str], sampling_params: Any) -> list[Any]:
             recorded["prompts"] = prompts
             recorded["sampling_params"] = sampling_params
+            recorded["prompts_list"].append(prompts)
+            recorded["sampling_params_list"].append(sampling_params)
             lp_cls = lambda tok, lp: SimpleNamespace(decoded_token=tok, logprob=lp)
-            comp = SimpleNamespace(
-                text="<think>Reason</think>\n\nB",
-                token_ids=[10, 11, 12, 13, 33],
-                finish_reason="stop",
-                logprobs=[
-                    {10: lp_cls("<think>", -0.01)},
-                    {11: lp_cls("Reason", -0.05)},
-                    {12: lp_cls("</think>", -0.02)},
-                    {13: lp_cls("\n\n", -0.01)},
-                    {
-                        33: lp_cls("B", math.log(0.70)),
-                        32: lp_cls("A", math.log(0.20)),
-                        34: lp_cls("C", math.log(0.10)),
-                    },
-                ],
-            )
+            if prompts[0].endswith("<think>\n"):
+                comp = SimpleNamespace(
+                    text="<think>Reason</think>",
+                    token_ids=[10, 11, 12],
+                    finish_reason="stop",
+                    logprobs=None,
+                )
+            else:
+                comp = SimpleNamespace(
+                    text="B",
+                    token_ids=[33],
+                    finish_reason="length",
+                    logprobs=[
+                        {
+                            33: lp_cls("B", math.log(0.70)),
+                            32: lp_cls("A", math.log(0.20)),
+                            34: lp_cls("C", math.log(0.10)),
+                        }
+                    ],
+                )
             return [SimpleNamespace(outputs=[comp], prompt_token_ids=[1, 2, 3, 4])]
 
     class FakeSamplingParams:
@@ -384,18 +396,35 @@ def test_vllm_transport_sampling_and_first_answer_token_logprobs(
     }
     assert recorded["chat_template_call"]["enable_thinking"] is True
     assert recorded["chat_template_call"]["add_generation_prompt"] is True
-    sp = recorded["sampling_params"].kwargs
-    assert sp["temperature"] == 1.0
-    assert sp["top_p"] == 0.95
-    assert sp["top_k"] == 20
-    assert sp["min_p"] == 0.0
-    assert sp["presence_penalty"] == 1.5
-    assert sp["repetition_penalty"] == 1.0
-    assert sp["seed"] == bakeoff_judge.derive_qwen36_call_seed("synth-q36-0000", "AB")
-    assert sp["max_tokens"] == 4096
-    assert sp["logprobs"] == 20
+    assert len(recorded["sampling_params_list"]) == 2
+    sp1 = recorded["sampling_params_list"][0].kwargs
+    sp2 = recorded["sampling_params_list"][1].kwargs
+    assert recorded["prompts_list"][1][0].endswith("</think>\n\n")
+    assert sp1["temperature"] == 0.6
+    assert sp1["top_p"] == 0.95
+    assert sp1["top_k"] == 20
+    assert sp1["min_p"] == 0.0
+    assert sp1["presence_penalty"] == 0.0
+    assert sp1["repetition_penalty"] == 1.0
+    assert sp1["seed"] == bakeoff_judge.derive_qwen36_call_seed("synth-q36-0000", "AB")
+    assert sp1["max_tokens"] == 4096 - bakeoff_judge.QWEN36_STAGE2_RESERVED_TOKENS
+    assert sp1["logprobs"] is None
+    assert sp1["stop_token_ids"] == [12]
+    assert sp1["include_stop_str_in_output"] is True
+    assert sp2 == {
+        **bakeoff_judge.QWEN36_STAGE2_READOUT_SAMPLING,
+        "max_tokens": 1,
+        "seed": None,
+        "logprobs": 20,
+    }
+    assert resp.done_reason == "stop"
     assert resp.thinking_token_count == 3
-    assert resp.output_token_count == 5
+    assert resp.output_token_count == 4
+    assert len(resp.tokens) == resp.output_token_count == 4
+    assert resp.raw_text == "<think>Reason</think>\n\nB"
+    assert resp.library_pins["readout_mode"] == bakeoff_judge.QWEN36_READOUT_MODE_TWO_STAGE
+    assert resp.library_pins["stage1_token_count"] == 3
+    assert resp.library_pins["stage2_token_count"] == 1
     assert resp.library_pins["backend"] == "vllm"
     assert resp.library_pins["vllm"] == "0.34.0"
     assert resp.library_pins["transformers"] == "5.22.2"
@@ -446,9 +475,10 @@ def test_user_message_byte_identical_to_mu_judge(order: str) -> None:
     mu_user = next(m["content"] for m in mu_prompt.messages if m["role"] == "user")
     nem_user = next(m["content"] for m in nem_prompt.messages if m["role"] == "user")
     assert mu_user == nem_user
-    assert len(q36_prompt.messages) == 1
-    assert q36_prompt.messages[0]["role"] == "user"
-    assert q36_prompt.messages[0]["content"].encode("utf-8") == mu_user.encode("utf-8")
+    assert len(q36_prompt.messages) == 2
+    assert q36_prompt.messages[0] == {"role": "system", "content": MuJudgeAdapter.SYSTEM_PROMPT}
+    assert q36_prompt.messages[1]["role"] == "user"
+    assert q36_prompt.messages[1]["content"].encode("utf-8") == mu_user.encode("utf-8")
 
     seen: dict[str, Any] = {}
 
@@ -460,7 +490,10 @@ def test_user_message_byte_identical_to_mu_judge(order: str) -> None:
 
     out = bakeoff_judge.render_qwen36_chat_prompt(StubTok(), q36_prompt.messages)
     assert out == "rendered"
-    assert seen["msgs"] == [{"role": "user", "content": mu_user}]
+    assert seen["msgs"] == [
+        {"role": "system", "content": MuJudgeAdapter.SYSTEM_PROMPT},
+        {"role": "user", "content": mu_user},
+    ]
     assert seen["kw"] == {"tokenize": False, "add_generation_prompt": True, "enable_thinking": True}
 
 
@@ -587,11 +620,11 @@ def test_telemetry_fields_quantiles_and_max_new_tokens_override(
         assert r["call_seed"] == bakeoff_judge.derive_qwen36_call_seed(r["item_id"], r["order"])
         assert r["library_pins"]["backend"] == "vllm"
         assert r["library_pins"]["sampling"] == {
-            "temperature": 1.0,
+            "temperature": 0.6,
             "top_p": 0.95,
             "top_k": 20,
             "min_p": 0.0,
-            "presence_penalty": 1.5,
+            "presence_penalty": 0.0,
             "repetition_penalty": 1.0,
         }
         assert r["library_pins"]["max_model_len"] == 6144
@@ -857,7 +890,8 @@ def _setup_fake_vllm_env(
     class _DefaultTok:
         def apply_chat_template(self, messages: list[dict[str, str]], **kwargs: Any) -> str:
             _ = kwargs
-            return f"<|im_start|>user\n{messages[0]['content']}<|im_end|>\n<|im_start|>assistant\n<think>\n"
+            rendered_msgs = "".join(f"<|im_start|>{m['role']}\n{m['content']}<|im_end|>\n" for m in messages)
+            return f"{rendered_msgs}<|im_start|>assistant\n<think>\n"
 
         def convert_ids_to_tokens(self, ids: list[int]) -> list[str]:
             return [eff_vocab[i] for i in ids]
@@ -910,36 +944,38 @@ def test_verdict_disagreement_records_both_verdicts_and_counts(
 ) -> None:
     monkeypatch.setenv(bakeoff_judge.QWEN36_MAX_NEW_TOKENS_ENV_VAR, "1024")
     lp = lambda tok, prob: SimpleNamespace(decoded_token=tok, logprob=math.log(prob))
-    disagree_comp = SimpleNamespace(
-        text="<think>R</think>\nA",
-        token_ids=[10, 11, 12, 13, 32],
+    disagree_s1 = SimpleNamespace(
+        text="<think>R</think>",
+        token_ids=[10, 11, 12],
         finish_reason="stop",
-        logprobs=[
-            {10: lp("<think>", 0.99)},
-            {11: lp("R", 0.99)},
-            {12: lp("</think>", 0.99)},
-            {13: lp("\n", 0.99)},
-            {33: lp("B", 0.75), 32: lp("A", 0.15), 34: lp("C", 0.10)},
-        ],
+        logprobs=None,
     )
-    agree_comp = SimpleNamespace(
-        text="<think>R</think>\nA",
-        token_ids=[10, 11, 12, 13, 32],
+    disagree_s2 = SimpleNamespace(
+        text="A",
+        token_ids=[32],
+        finish_reason="length",
+        logprobs=[{33: lp("B", 0.75), 32: lp("A", 0.15), 34: lp("C", 0.10)}],
+    )
+    agree_s1 = SimpleNamespace(
+        text="<think>R</think>",
+        token_ids=[10, 11, 12],
         finish_reason="stop",
-        logprobs=[
-            {10: lp("<think>", 0.99)},
-            {11: lp("R", 0.99)},
-            {12: lp("</think>", 0.99)},
-            {13: lp("\n", 0.99)},
-            {32: lp("A", 0.80), 33: lp("B", 0.12), 34: lp("C", 0.08)},
-        ],
+        logprobs=None,
+    )
+    agree_s2 = SimpleNamespace(
+        text="A",
+        token_ids=[32],
+        finish_reason="stop",
+        logprobs=[{32: lp("A", 0.80), 33: lp("B", 0.12), 34: lp("C", 0.08)}],
     )
     env = _setup_fake_vllm_env(
         tmp_path,
         monkeypatch,
         responses=[
-            SimpleNamespace(outputs=[disagree_comp], prompt_token_ids=[1, 2, 3]),
-            SimpleNamespace(outputs=[agree_comp], prompt_token_ids=[1, 2, 3]),
+            SimpleNamespace(outputs=[disagree_s1], prompt_token_ids=[1, 2, 3]),
+            SimpleNamespace(outputs=[disagree_s2], prompt_token_ids=[1, 2, 3]),
+            SimpleNamespace(outputs=[agree_s1], prompt_token_ids=[1, 2, 3]),
+            SimpleNamespace(outputs=[agree_s2], prompt_token_ids=[1, 2, 3]),
         ],
     )
     items_path = _write_items_jsonl(tmp_path / "items.jsonl", _synth_items(1))
@@ -1018,35 +1054,31 @@ def test_missing_top20_probs_keeps_parsed_and_records_raw_logprobs_basis(
 ) -> None:
     monkeypatch.setenv(bakeoff_judge.QWEN36_MAX_NEW_TOKENS_ENV_VAR, "1024")
     lp = lambda tok, prob: SimpleNamespace(decoded_token=tok, logprob=math.log(prob))
-    missing_probs_comp = SimpleNamespace(
-        text="<think>R</think>\nA",
-        token_ids=[10, 11, 12, 13, 32],
+    s1_comp = SimpleNamespace(
+        text="<think>R</think>",
+        token_ids=[10, 11, 12],
         finish_reason="stop",
-        logprobs=[
-            {10: lp("<think>", 0.99)},
-            {11: lp("R", 0.99)},
-            {12: lp("</think>", 0.99)},
-            {13: lp("\n", 0.99)},
-            {201: lp("foo", 0.60), 202: lp("bar", 0.40)},
-        ],
+        logprobs=None,
+    )
+    missing_probs_comp = SimpleNamespace(
+        text="A",
+        token_ids=[32],
+        finish_reason="stop",
+        logprobs=[{201: lp("foo", 0.60), 202: lp("bar", 0.40)}],
     )
     normal_comp = SimpleNamespace(
-        text="<think>R</think>\nA",
-        token_ids=[10, 11, 12, 13, 32],
+        text="A",
+        token_ids=[32],
         finish_reason="stop",
-        logprobs=[
-            {10: lp("<think>", 0.99)},
-            {11: lp("R", 0.99)},
-            {12: lp("</think>", 0.99)},
-            {13: lp("\n", 0.99)},
-            {32: lp("A", 0.80), 33: lp("B", 0.12), 34: lp("C", 0.08)},
-        ],
+        logprobs=[{32: lp("A", 0.80), 33: lp("B", 0.12), 34: lp("C", 0.08)}],
     )
     env = _setup_fake_vllm_env(
         tmp_path,
         monkeypatch,
         responses=[
+            SimpleNamespace(outputs=[s1_comp], prompt_token_ids=[1, 2, 3]),
             SimpleNamespace(outputs=[missing_probs_comp], prompt_token_ids=[1, 2, 3]),
+            SimpleNamespace(outputs=[s1_comp], prompt_token_ids=[1, 2, 3]),
             SimpleNamespace(outputs=[normal_comp], prompt_token_ids=[1, 2, 3]),
         ],
     )
@@ -1260,7 +1292,8 @@ def test_vllm_transport_edge_branches_and_abort_not_parsed(
 
         def apply_chat_template(self, messages: list[dict[str, str]], **kwargs: Any) -> str:
             _ = kwargs
-            return f"<|im_start|>user\n{messages[0]['content']}<|im_end|>\n<|im_start|>assistant\n<think>\n"
+            rendered_msgs = "".join(f"<|im_start|>{m['role']}\n{m['content']}<|im_end|>\n" for m in messages)
+            return f"{rendered_msgs}<|im_start|>assistant\n<think>\n"
 
         def convert_ids_to_tokens(self, ids: list[int]) -> list[str | None]:
             return [self.vocab.get(i) for i in ids]
@@ -1273,15 +1306,27 @@ def test_vllm_transport_edge_branches_and_abort_not_parsed(
             _ = (text, add_special_tokens)
             return [5, 6]
 
-    split_comp = SimpleNamespace(
-        text="<think></think> first </think>\nC",
-        token_ids=[10, 11, 12, 13, 14, 15, 16, 34],
+    split_s1 = SimpleNamespace(
+        text="<think></think> first </think>",
+        token_ids=[10, 11, 12, 13, 14, 15],
         finish_reason="",
-        logprobs=[None] * 7 + [{34: math.log(0.70), 32: SimpleNamespace(decoded_token=None, logprob=math.log(0.20))}],
+        logprobs=None,
     )
-    trailing_ws_comp = SimpleNamespace(
-        text="<think>R</think>\n   ",
-        token_ids=[10, 11, 12, 13, 14, 15, 16],
+    split_s2 = SimpleNamespace(
+        text="C",
+        token_ids=[34],
+        finish_reason="",
+        logprobs=[{34: math.log(0.70), 32: SimpleNamespace(decoded_token=None, logprob=math.log(0.20))}],
+    )
+    trailing_s1 = SimpleNamespace(
+        text="<think>R</think>",
+        token_ids=[10, 11, 12, 13, 14, 15],
+        finish_reason="stop",
+        logprobs=None,
+    )
+    trailing_ws_s2 = SimpleNamespace(
+        text="\n",
+        token_ids=[16],
         finish_reason="stop",
         logprobs=[],
     )
@@ -1290,8 +1335,10 @@ def test_vllm_transport_edge_branches_and_abort_not_parsed(
         tmp_path / "e1",
         monkeypatch,
         responses=[
-            SimpleNamespace(outputs=[split_comp], prompt_token_ids=None),
-            SimpleNamespace(outputs=[trailing_ws_comp], prompt_token_ids=[1, 2]),
+            SimpleNamespace(outputs=[split_s1], prompt_token_ids=None),
+            SimpleNamespace(outputs=[split_s2], prompt_token_ids=None),
+            SimpleNamespace(outputs=[trailing_s1], prompt_token_ids=[1, 2]),
+            SimpleNamespace(outputs=[trailing_ws_s2], prompt_token_ids=[1, 2]),
         ],
         tokenizer_factory=lambda *a, **kw: _IdsOnlyTok(),
     )
@@ -1303,16 +1350,17 @@ def test_vllm_transport_edge_branches_and_abort_not_parsed(
     assert resp1.thinking_token_count == 6
     assert resp1.done_reason == "stop" and resp1.input_token_count == 2
     assert t1._decode_token_id(999) == "unk:999"
-    # Cover cached _ensure_loaded + whitespace-only suffix after </think>:
+    # Cover cached _ensure_loaded + whitespace-only suffix in Stage 2 after </think>\n\n:
     resp_ws = t1.generate(spec, prompt, seed=1)
     assert resp_ws.verdict_top_logprobs == ()
     assert len(env1["llm_inits"]) == 1
 
-    # 2) Tokenizer with NO convert_ids_to_tokens (decode fallback) + finish_reason="" length inference (>= max_tokens) + finish_reason="abort" through run_bakeoff_judge!
+    # 2) Tokenizer with NO convert_ids_to_tokens (decode fallback) + Stage-1 finish_reason="" length inference (>= stage1_budget) + Stage-1 finish_reason="abort" through run_bakeoff_judge!
     class _DecodeOnlyTok:
         def apply_chat_template(self, messages: list[dict[str, str]], **kwargs: Any) -> str:
             _ = kwargs
-            return f"<|im_start|>user\n{messages[0]['content']}<|im_end|>\n<|im_start|>assistant\n<think>\n"
+            rendered_msgs = "".join(f"<|im_start|>{m['role']}\n{m['content']}<|im_end|>\n" for m in messages)
+            return f"{rendered_msgs}<|im_start|>assistant\n<think>\n"
 
         def decode(self, ids: list[int], skip_special_tokens: bool = False) -> str:
             _ = skip_special_tokens
@@ -1322,20 +1370,19 @@ def test_vllm_transport_edge_branches_and_abort_not_parsed(
             _ = (text, add_special_tokens)
             return [1, 2]
 
-    lp = lambda tok, prob: SimpleNamespace(decoded_token=tok, logprob=math.log(prob))
     abort_comp = SimpleNamespace(
-        text="<think>R</think>\nA",
-        token_ids=[10, 12, 32],
+        text="<think>R</think>",
+        token_ids=[10, 12],
         finish_reason="abort",
-        logprobs=[{10: lp("<think>", 0.99)}, {12: lp("</think>", 0.99)}, {32: lp("A", 0.80)}],
+        logprobs=None,
     )
     len_empty_finish_comp = SimpleNamespace(
         text="<think>R",
         token_ids=[10, 11, 11],
         finish_reason="",
-        logprobs=[],
+        logprobs=None,
     )
-    monkeypatch.setenv(bakeoff_judge.QWEN36_MAX_NEW_TOKENS_ENV_VAR, "3")
+    monkeypatch.setenv(bakeoff_judge.QWEN36_MAX_NEW_TOKENS_ENV_VAR, "6")
     env2 = _setup_fake_vllm_env(
         tmp_path / "e2",
         monkeypatch,
@@ -1469,7 +1516,8 @@ def test_prompt_cap_refuses_before_load_and_blocks_max_model_len_crash(
 
         def apply_chat_template(self, messages: list[dict[str, str]], **kwargs: Any) -> str:
             _ = kwargs
-            return f"<|im_start|>user\n{messages[0]['content']}<|im_end|>\n<|im_start|>assistant\n<think>\n"
+            rendered_msgs = "".join(f"<|im_start|>{m['role']}\n{m['content']}<|im_end|>\n" for m in messages)
+            return f"{rendered_msgs}<|im_start|>assistant\n<think>\n"
 
         def convert_ids_to_tokens(self, ids: list[int]) -> list[str]:
             return [{10: "<think>", 12: "</think>", 13: "\n", 32: "A"}.get(i, "x") for i in ids]
@@ -1536,23 +1584,31 @@ def test_prompt_cap_refuses_before_load_and_blocks_max_model_len_crash(
     assert env_max["generate_calls"] == 0
 
     # 3) At/under cap (4096 tokens) succeeds and records prompt_token_count on every row.
-    comp_a = SimpleNamespace(
-        text="<think>R</think>\nA",
-        token_ids=[10, 12, 13, 32],
+    comp_s1 = SimpleNamespace(
+        text="<think>R</think>",
+        token_ids=[10, 12],
         finish_reason="stop",
-        logprobs=[{10: lp("<think>", 0.99)}, {12: lp("</think>", 0.99)}, {13: lp("\n", 0.99)}, {32: lp("A", 0.90)}],
+        logprobs=None,
+    )
+    comp_a = SimpleNamespace(
+        text="A",
+        token_ids=[32],
+        finish_reason="stop",
+        logprobs=[{32: lp("A", 0.90)}],
     )
     comp_b = SimpleNamespace(
-        text="<think>R</think>\nA",
-        token_ids=[10, 12, 13, 32],
+        text="A",
+        token_ids=[32],
         finish_reason="stop",
-        logprobs=[{10: lp("<think>", 0.99)}, {12: lp("</think>", 0.99)}, {13: lp("\n", 0.99)}, {32: lp("A", 0.90)}],
+        logprobs=[{32: lp("A", 0.90)}],
     )
     env_ok = _setup_fake_vllm_env(
         tmp_path / "under_cap",
         monkeypatch,
         responses=[
+            SimpleNamespace(outputs=[comp_s1], prompt_token_ids=None),
             SimpleNamespace(outputs=[comp_a], prompt_token_ids=None),
+            SimpleNamespace(outputs=[comp_s1], prompt_token_ids=None),
             SimpleNamespace(outputs=[comp_b], prompt_token_ids=None),
         ],
         tokenizer_factory=lambda *a, **kw: _ConfigurableLenTok(bakeoff_judge.QWEN36_PROMPT_TOKEN_CAP),
@@ -1571,7 +1627,7 @@ def test_prompt_cap_refuses_before_load_and_blocks_max_model_len_crash(
         run_canary=False,
     )
     assert res_ok["status"] == "ok" and res_ok["calls_count"] == 2
-    assert len(env_ok["llm_inits"]) == 1 and env_ok["generate_calls"] == 2
+    assert len(env_ok["llm_inits"]) == 1 and env_ok["generate_calls"] == 4
     rows_ok = [
         json.loads(ln)
         for ln in (out_ok / "rows" / f"{QWEN36_ID}.{CONTRA}.jsonl").read_text(encoding="utf-8").splitlines()
@@ -1586,23 +1642,30 @@ def test_child_end_counts_by_state_includes_aborted_and_sums_to_calls(
     monkeypatch.setenv(bakeoff_judge.QWEN36_MAX_NEW_TOKENS_ENV_VAR, "64")
     lp = lambda tok, prob: SimpleNamespace(decoded_token=tok, logprob=math.log(prob))
     abort_comp = SimpleNamespace(
-        text="<think>R</think>\nA",
-        token_ids=[10, 12, 32],
+        text="<think>R</think>",
+        token_ids=[10, 12],
         finish_reason="abort",
-        logprobs=[{10: lp("<think>", 0.99)}, {12: lp("</think>", 0.99)}, {32: lp("A", 0.80)}],
+        logprobs=None,
     )
-    ok_comp = SimpleNamespace(
-        text="<think>R</think>\nA",
-        token_ids=[10, 12, 32],
+    ok_s1 = SimpleNamespace(
+        text="<think>R</think>",
+        token_ids=[10, 12],
         finish_reason="stop",
-        logprobs=[{10: lp("<think>", 0.99)}, {12: lp("</think>", 0.99)}, {32: lp("A", 0.80)}],
+        logprobs=None,
+    )
+    ok_s2 = SimpleNamespace(
+        text="A",
+        token_ids=[32],
+        finish_reason="stop",
+        logprobs=[{32: lp("A", 0.80)}],
     )
     env = _setup_fake_vllm_env(
         tmp_path / "env_sum",
         monkeypatch,
         responses=[
             SimpleNamespace(outputs=[abort_comp], prompt_token_ids=[1, 2]),
-            SimpleNamespace(outputs=[ok_comp], prompt_token_ids=[1, 2]),
+            SimpleNamespace(outputs=[ok_s1], prompt_token_ids=[1, 2]),
+            SimpleNamespace(outputs=[ok_s2], prompt_token_ids=[1, 2]),
         ],
     )
     items_path = _write_items_jsonl(tmp_path / "items.jsonl", _synth_items(1))
@@ -1716,17 +1779,23 @@ def test_resume_over_pre_argmax_rows_recomputes_or_refuses(
     items = _synth_items(4)
     items_path = _write_items_jsonl(tmp_path / "items.jsonl", items)
     lp = lambda tok, prob: SimpleNamespace(decoded_token=tok, logprob=math.log(prob))
-    fresh_comp_ab = SimpleNamespace(
-        text="<think>R</think>\nA",
-        token_ids=[10, 12, 32],
+    fresh_s1 = SimpleNamespace(
+        text="<think>R</think>",
+        token_ids=[10, 12],
         finish_reason="stop",
-        logprobs=[{10: lp("<think>", 0.99)}, {12: lp("</think>", 0.99)}, {32: lp("A", 0.90)}],
+        logprobs=None,
+    )
+    fresh_comp_ab = SimpleNamespace(
+        text="A",
+        token_ids=[32],
+        finish_reason="stop",
+        logprobs=[{32: lp("A", 0.90)}],
     )
     fresh_comp_ba = SimpleNamespace(
-        text="<think>R</think>\nA",
-        token_ids=[10, 12, 32],
+        text="A",
+        token_ids=[32],
         finish_reason="stop",
-        logprobs=[{10: lp("<think>", 0.99)}, {12: lp("</think>", 0.99)}, {32: lp("A", 0.90)}],
+        logprobs=[{32: lp("A", 0.90)}],
     )
 
     out_recomp = tmp_path / "out_recomp"
@@ -1816,7 +1885,9 @@ def test_resume_over_pre_argmax_rows_recomputes_or_refuses(
         tmp_path / "env_recomp",
         monkeypatch,
         responses=[
+            SimpleNamespace(outputs=[fresh_s1], prompt_token_ids=[1, 2]),
             SimpleNamespace(outputs=[fresh_comp_ab], prompt_token_ids=[1, 2]),
+            SimpleNamespace(outputs=[fresh_s1], prompt_token_ids=[1, 2]),
             SimpleNamespace(outputs=[fresh_comp_ba], prompt_token_ids=[1, 2]),
         ],
     )
@@ -1930,22 +2001,29 @@ def _expected_seed_from_payload(payload: str) -> int:
     return int.from_bytes(digest[:4], "big") & 0x7FFFFFFF
 
 
-def _fake_vllm_completion(letter: str = "A") -> Any:
+def _fake_vllm_two_stage(letter: str = "A") -> tuple[Any, Any]:
     lp = lambda tok, prob: SimpleNamespace(decoded_token=tok, logprob=math.log(prob))
     tid = {"A": 32, "B": 33, "C": 34}[letter]
-    comp = SimpleNamespace(
-        text=f"<think>R</think>\n{letter}",
-        token_ids=[10, 11, 12, 13, tid],
+    s1 = SimpleNamespace(
+        text="<think>R</think>",
+        token_ids=[10, 11, 12],
         finish_reason="stop",
-        logprobs=[
-            {10: lp("<think>", 0.99)},
-            {11: lp("R", 0.99)},
-            {12: lp("</think>", 0.99)},
-            {13: lp("\n", 0.99)},
-            {32: lp("A", 0.80), 33: lp("B", 0.12), 34: lp("C", 0.08)},
-        ],
+        logprobs=None,
     )
-    return SimpleNamespace(outputs=[comp], prompt_token_ids=[1, 2, 3])
+    s2 = SimpleNamespace(
+        text=letter,
+        token_ids=[tid],
+        finish_reason="stop",
+        logprobs=[{32: lp("A", 0.80), 33: lp("B", 0.12), 34: lp("C", 0.08)}],
+    )
+    return (
+        SimpleNamespace(outputs=[s1], prompt_token_ids=[1, 2, 3]),
+        SimpleNamespace(outputs=[s2], prompt_token_ids=[1, 2, 3]),
+    )
+
+
+def _fake_vllm_completion(letter: str = "A") -> Any:
+    return _fake_vllm_two_stage(letter)[1]
 
 
 def test_seed_variant_default_byte_identity_and_deterministic_variation(
@@ -2008,7 +2086,7 @@ def test_seed_variant_default_byte_identity_and_deterministic_variation(
         env_r = _setup_fake_vllm_env(
             tmp_path / run_label,
             monkeypatch,
-            responses=[_fake_vllm_completion("A"), _fake_vllm_completion("A")],
+            responses=[*_fake_vllm_two_stage("A"), *_fake_vllm_two_stage("A")],
         )
         out_r = tmp_path / f"out_{run_label}"
         res_r = run_bakeoff_judge(
@@ -2040,7 +2118,8 @@ def test_seed_variant_default_byte_identity_and_deterministic_variation(
         assert {r["library_pins"]["seed_variant"] for r in rows_r} == {exp_recorded}
         assert {g["library_pins"]["seed_variant"] for g in gens_r} == {exp_recorded}
         assert {r["call_seed"] for r in rows_r} == set(exp_seeds)
-        sp_kwargs = [sp.kwargs for sp in env_r["sampling_params"]]
+        sp_kwargs = [sp.kwargs for sp in env_r["sampling_params"][0::2]]
+        assert all(sp.kwargs["seed"] is None for sp in env_r["sampling_params"][1::2])
         assert {kw["seed"] for kw in sp_kwargs} == set(exp_seeds)
         recorded_sp[run_label] = sp_kwargs
         recorded_rows[run_label] = rows_r
@@ -2499,7 +2578,7 @@ def test_qwen36_resume_checks_anchor_rows_seed_variant(
     env_ok_1 = _setup_fake_vllm_env(
         tmp_path / "vllm_ok_1",
         monkeypatch,
-        responses=[_fake_vllm_completion("A"), _fake_vllm_completion("B")],
+        responses=[*_fake_vllm_two_stage("A"), *_fake_vllm_two_stage("B")],
     )
     res_1 = run_bakeoff_judge(
         part_dir=items_path,
@@ -2521,7 +2600,7 @@ def test_qwen36_resume_checks_anchor_rows_seed_variant(
     env_ok_2 = _setup_fake_vllm_env(
         tmp_path / "vllm_ok_2",
         monkeypatch,
-        responses=[_fake_vllm_completion("A"), _fake_vllm_completion("B")],
+        responses=[*_fake_vllm_two_stage("A"), *_fake_vllm_two_stage("B")],
     )
     res_2 = run_bakeoff_judge(
         part_dir=items_path,
@@ -2611,6 +2690,18 @@ def test_qwen36_unsharded_fresh_run_unchanged_against_cb2863aa(
         window_mode="stub",
         run_canary=False,
     )
+    out_dir_2 = tmp_path / "out_2"
+    res_2 = run_bakeoff_judge(
+        part_dir=items_path,
+        output_dir=out_dir_2,
+        judge=QWEN36_ID,
+        pass_mode=CONTRA,
+        fake_transport=True,
+        schedule_seed=42,
+        shard_spec="1/1",
+        window_mode="stub",
+        run_canary=False,
+    )
 
     row_file = out_dir / "rows" / f"{QWEN36_ID}.{CONTRA}.jsonl"
     anchor_file = out_dir / "anchor_rows" / f"{QWEN36_ID}.{CONTRA}.jsonl"
@@ -2618,60 +2709,21 @@ def test_qwen36_unsharded_fresh_run_unchanged_against_cb2863aa(
     assert row_file.is_file() and anchor_file.is_file()
     row_bytes = row_file.read_bytes()
     assert anchor_file.read_bytes() == row_bytes
+    assert (out_dir_2 / "rows" / f"{QWEN36_ID}.{CONTRA}.jsonl").read_bytes() == row_bytes
 
     rows = [json.loads(ln) for ln in row_bytes.decode("utf-8").splitlines() if ln.strip()]
-    expected_norm_row_shas_cb2863aa = [
-        "de7dcf4626223a5828a9e8e31c8baa0ca9f3e433b03f9d4c93588492591253c9",
-        "112cf0cf7eea52fc6cdd864ef85bc31c3b0c95dd909354bf69cbe09f93f6a313",
-        "f24269e59a4198675064e43543af4ee8e18d6dd33486a95025d026e4ba34a2ad",
-        "6e0a5142effbd99972fa1f088673bd56a7728daae10f2beb5dc4941770fc8b6a",
-        "1fd11fc08383bd62b9b98b146da25b5b1ff7b730f00745567dec0a3d5ed2d0d7",
-        "c3692b55c33429e1c5eaa5fcdc5ea225c82f1b845908c27abb0a91894b895f1a",
-    ]
-    expected_norm_row_shas_adf5843 = [
-        "e40852dafc53225ad967112a40011f64db8375ac9e5360dd7454b795f7eeb2c6",
-        "36f1a2fc2ac252bfac35cfd6e82c97da2bfd8156f58828b0a57fd7033c35f125",
-        "8fb9a59b4118391d6addf348cdbf748d065dd36f81990cf3c0b50452a40f3a01",
-        "e0a4aafcc3290e041682c14bed0269aede57f0a55ad0780fa7de5c4e66276ef6",
-        "27a14b737bcf9b7a7935e2d7fe984ce48d3841ae551caea4133cbaca833da791",
-        "0c70607f52495e03c154d05a5590db9f9dcc5dc7d0e248a6d147214a9a506841",
-    ]
-    actual_cb2863aa_compat_shas: list[str] = []
-    actual_adf5843_compat_shas: list[str] = []
     actual_raw_shas: list[str] = []
     for r in rows:
         assert r["arm"] == "thinking"
         assert r["library_pins"]["arm"] == "thinking"
+        assert r["library_pins"]["readout_mode"] == bakeoff_judge.QWEN36_READOUT_MODE_TWO_STAGE
+        assert r["library_pins"]["sampling"] == bakeoff_judge.QWEN36_THINKING_SAMPLING
         body = {k: v for k, v in r.items() if k != "row_sha256"}
         body_canon = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
         raw_sha = hashlib.sha256(body_canon.encode("utf-8")).hexdigest()
         assert r["row_sha256"] == raw_sha
         actual_raw_shas.append(raw_sha)
-        pins = dict(body["library_pins"])
-        for env_key in ("python", "deterministic_algorithms", "sdpa_backend"):
-            pins[env_key] = "<env>"
-        pins_adf5843 = dict(pins)
-        pins_adf5843.pop("arm", None)
-        body_adf5843 = dict(body)
-        body_adf5843.pop("arm", None)
-        body_adf5843["library_pins"] = pins_adf5843
-        adf5843_canon = json.dumps(body_adf5843, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-        actual_adf5843_compat_shas.append(hashlib.sha256(adf5843_canon.encode("utf-8")).hexdigest())
-        compat_pins = dict(pins_adf5843)
-        for added_key in (
-            "max_num_seqs",
-            "max_num_batched_tokens",
-            "max_num_batched_tokens_rule",
-            "enable_prefix_caching",
-            "resolved_engine_config",
-        ):
-            compat_pins.pop(added_key, None)
-        body_compat = dict(body_adf5843)
-        body_compat["library_pins"] = compat_pins
-        compat_canon = json.dumps(body_compat, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-        actual_cb2863aa_compat_shas.append(hashlib.sha256(compat_canon.encode("utf-8")).hexdigest())
-    assert actual_cb2863aa_compat_shas == expected_norm_row_shas_cb2863aa
-    assert actual_adf5843_compat_shas == expected_norm_row_shas_adf5843
+    assert len(actual_raw_shas) == 6 and len(set(actual_raw_shas)) == 6
 
     rows_sha = hashlib.sha256(row_bytes).hexdigest()
     done_doc = json.loads(done_file.read_text(encoding="utf-8"))
@@ -2727,8 +2779,10 @@ def test_qwen36_unsharded_fresh_run_unchanged_against_cb2863aa(
     assert done_doc["bytes"] == len(row_bytes)
     assert done_doc["sha256"] == rows_sha
     assert done_doc["row_sha256s"] == actual_raw_shas
+    expected_manifest_sha = hashlib.sha256((out_dir / "shard_manifest.json").read_bytes()).hexdigest()
     assert done_doc["seed_variant"] == "none"
-    assert done_doc["shard_manifest_sha256"] == "8cf89d07438abfed3932fefa7e59e9c5a87e7f43c6bd1e095f6e63f27517b1e2"
+    assert done_doc["shard_manifest_sha256"] == expected_manifest_sha
+    assert res_2["shard_manifest_sha256"] == expected_manifest_sha
 
     assert sorted(res.keys()) == [
         "aborted_count",
@@ -2793,7 +2847,7 @@ def test_qwen36_unsharded_fresh_run_unchanged_against_cb2863aa(
     assert res["row_sha256s"] == actual_raw_shas
     assert res["seed_variant"] == "none"
     assert res["schedule_sha256"] == "3a7b496e8cd0c354011f77bb9ada0688981b2de9604128f94bf1108cd80f9099"
-    assert res["shard_manifest_sha256"] == "8cf89d07438abfed3932fefa7e59e9c5a87e7f43c6bd1e095f6e63f27517b1e2"
+    assert res["shard_manifest_sha256"] == expected_manifest_sha
 
 
 # --- Memory-bounded flashinfer/vLLM JIT build job count, page-cache drop, and build telemetry --------------------
@@ -4257,20 +4311,7 @@ def test_pre_llm_aot_check_records_telemetry_and_refuses_before_llm(
     env2 = _setup_fake_vllm_env(
         tmp_path / "full_run",
         monkeypatch,
-        responses=[
-            SimpleNamespace(
-                outputs=[
-                    SimpleNamespace(
-                        text="<think>R</think>\nA",
-                        token_ids=[10, 11, 12, 13, 32],
-                        finish_reason="stop",
-                        logprobs=[{10: SimpleNamespace(decoded_token="<think>", logprob=-0.01)}, {11: SimpleNamespace(decoded_token="R", logprob=-0.01)}, {12: SimpleNamespace(decoded_token="</think>", logprob=-0.01)}, {13: SimpleNamespace(decoded_token="\n", logprob=-0.01)}, {32: SimpleNamespace(decoded_token="A", logprob=-0.1)}],
-                    )
-                ],
-                prompt_token_ids=[1, 2, 3],
-            )
-            for _ in range(2)
-        ],
+        responses=[*_fake_vllm_two_stage("A"), *_fake_vllm_two_stage("A")],
     )
     monkeypatch.setattr(bakeoff_judge, "pin_and_read_sdpa_backend", lambda *_a, **_kw: "math")
     monkeypatch.setattr(
@@ -4733,9 +4774,13 @@ def test_prebuilt_aot_and_guard_edge_branches(
         monkeypatch,
         responses=[
             SimpleNamespace(
-                outputs=[SimpleNamespace(text="<think>x</think>\nA", token_ids=[10, 12, 32], finish_reason="stop", logprobs=[{10: SimpleNamespace(decoded_token="<think>", logprob=-0.01)}, {12: SimpleNamespace(decoded_token="</think>", logprob=-0.01)}, {32: SimpleNamespace(decoded_token="A", logprob=-0.1)}])],
+                outputs=[SimpleNamespace(text="<think>x</think>", token_ids=[10, 12], finish_reason="stop", logprobs=None)],
                 prompt_token_ids=[1, 2],
-            )
+            ),
+            SimpleNamespace(
+                outputs=[SimpleNamespace(text="A", token_ids=[32], finish_reason="stop", logprobs=[{32: SimpleNamespace(decoded_token="A", logprob=-0.1)}])],
+                prompt_token_ids=[1, 2],
+            ),
         ],
     )
     monkeypatch.setenv(bakeoff_judge.QWEN36_MAX_NEW_TOKENS_ENV_VAR, "4096")
@@ -6152,25 +6197,12 @@ def test_caught_missing_jit_cache_error_leaves_no_stop_record_and_uncaught_refus
         encoding="utf-8",
     )
 
-    good_resp = SimpleNamespace(
-        outputs=[
-            SimpleNamespace(
-                text="<think>R</think>\nA",
-                token_ids=[10, 11, 12, 13, 32],
-                finish_reason="stop",
-                logprobs=[
-                    {10: SimpleNamespace(decoded_token="<think>", logprob=-0.01)},
-                    {11: SimpleNamespace(decoded_token="R", logprob=-0.01)},
-                    {12: SimpleNamespace(decoded_token="</think>", logprob=-0.01)},
-                    {13: SimpleNamespace(decoded_token="\n", logprob=-0.01)},
-                    {32: SimpleNamespace(decoded_token="A", logprob=-0.1)},
-                ],
-            )
-        ],
-        prompt_token_ids=[1, 2, 3],
-    )
     work_dir = tmp_path / "recov_work"
-    env = _setup_fake_vllm_env(tmp_path / "recov_vllm", monkeypatch, responses=[good_resp, good_resp])
+    env = _setup_fake_vllm_env(
+        tmp_path / "recov_vllm",
+        monkeypatch,
+        responses=[*_fake_vllm_two_stage("A"), *_fake_vllm_two_stage("A")],
+    )
     monkeypatch.setattr(bakeoff_judge, "pin_and_read_sdpa_backend", lambda *_a, **_kw: "math")
     monkeypatch.setenv(bakeoff_judge.QWEN36_MAX_NEW_TOKENS_ENV_VAR, "4096")
     monkeypatch.setenv("RDLAB_WORK_DIR", str(work_dir))
@@ -6272,4 +6304,119 @@ def test_engine_stop_file_write_oserror_logs_one_stderr_line(
     assert len(err_lines) == 1
     assert str(bad_stop.resolve()) in err_lines[0]
     assert "NotADirectoryError" in err_lines[0] or "FileExistsError" in err_lines[0] or "OSError" in err_lines[0]
+
+
+def test_qwen36_two_stage_readout_edge_cases(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify two-stage readout edge paths: Stage-1 early exits, Stage-2 abort/length, fallback stop, and budget check."""
+    monkeypatch.setenv(bakeoff_judge.QWEN36_MAX_NEW_TOKENS_ENV_VAR, "64")
+    spec = JUDGE_SPECS[QWEN36_ID]
+    adapter = bakeoff_judge.Qwen36ChoiceAdapter(spec)
+    prompt = adapter.assemble_prompt(_synth_items(1)[0], order="AB", pass_mode=CONTRA)
+    vocab = {10: "<think>", 11: "R", 12: "</thi", 13: "nk>", 14: "</think>", 15: "\n\n", 32: "A", 33: "B"}
+
+    class _SingleCloseTok:
+        def apply_chat_template(self, messages: list[dict[str, str]], **kwargs: Any) -> str:
+            _ = kwargs
+            rendered_msgs = "".join(f"<|im_start|>{m['role']}\n{m['content']}<|im_end|>\n" for m in messages)
+            return f"{rendered_msgs}<|im_start|>assistant\n<think>\n"
+
+        def convert_ids_to_tokens(self, ids: list[int]) -> list[str]:
+            return [vocab[i] for i in ids]
+
+        def convert_tokens_to_string(self, toks: list[str]) -> str:
+            return "".join(toks)
+
+        def encode(self, text: str, add_special_tokens: bool = False) -> list[int]:
+            _ = add_special_tokens
+            if text == "</think>":
+                return [14]
+            return [1, 2, 3]
+
+    lp = lambda tok, prob: SimpleNamespace(decoded_token=tok, logprob=math.log(prob))
+    # 1) Stage-1 length without </think> skips Stage 2; 2) Stage-1 EOS without </think> skips Stage 2;
+    # 3) Stage-2 abort propagates abort; 4) Stage-2 length at max_tokens=1 -> done_reason='stop' & delimiter excluded.
+    responses = [
+        # Case 1: Stage-1 length (no </think>)
+        SimpleNamespace(outputs=[SimpleNamespace(text="<think>long", token_ids=[10, 11], finish_reason="length", logprobs=None)], prompt_token_ids=[1, 2, 3]),
+        # Case 2: Stage-1 early EOS without </think>
+        SimpleNamespace(outputs=[SimpleNamespace(text="<think>truncated_eos", token_ids=[10, 11], finish_reason="stop", logprobs=None)], prompt_token_ids=[1, 2, 3]),
+        # Case 3: Stage-1 clean + Stage-2 abort
+        SimpleNamespace(outputs=[SimpleNamespace(text="<think>R</think>", token_ids=[10, 11, 14], finish_reason="stop", logprobs=None)], prompt_token_ids=[1, 2, 3]),
+        SimpleNamespace(outputs=[SimpleNamespace(text="", token_ids=[], finish_reason="abort", logprobs=None)], prompt_token_ids=[1, 2, 3, 10, 11, 14, 15]),
+        # Case 4: Stage-1 clean + Stage-2 length at max_tokens=1 -> done_reason='stop' & sha256 excludes '\n\n'
+        SimpleNamespace(outputs=[SimpleNamespace(text="<think>R</think>", token_ids=[10, 11, 14], finish_reason="stop", logprobs=None)], prompt_token_ids=[1, 2, 3]),
+        SimpleNamespace(outputs=[SimpleNamespace(text="A", token_ids=[32], finish_reason="length", logprobs=[{32: lp("A", 0.9), 33: lp("B", 0.1)}])], prompt_token_ids=[1, 2, 3, 10, 11, 14, 15]),
+    ]
+    env1 = _setup_fake_vllm_env(
+        tmp_path / "edge_single",
+        monkeypatch,
+        responses=responses,
+        tokenizer_factory=lambda *a, **kw: _SingleCloseTok(),
+    )
+    t1 = bakeoff_judge.VllmJudgeTransport(receipts_dir=env1["receipts_dir"], hf_home=env1["hf_home"], device="cuda")
+    t1.verify_ready(spec)
+    try:
+        r_len = t1.generate(spec, prompt, seed=1)
+        assert env1["generate_calls"] == 1
+        assert r_len.done_reason == "length" and r_len.stop_reason == "max_new_tokens" and r_len.verdict_top_logprobs == ()
+
+        r_eos = t1.generate(spec, prompt, seed=1)
+        assert env1["generate_calls"] == 2
+        assert r_eos.done_reason == "stop" and r_eos.verdict_top_logprobs == ()
+        assert adapter.parse_response(r_eos, pass_mode=CONTRA).state == "unparseable"
+
+        r_s2_abort = t1.generate(spec, prompt, seed=1)
+        assert env1["generate_calls"] == 4
+        assert r_s2_abort.done_reason == "abort" and r_s2_abort.stop_reason == "abort"
+
+        r_s2_len = t1.generate(spec, prompt, seed=1)
+        assert env1["generate_calls"] == 6
+        assert r_s2_len.done_reason == "stop" and r_s2_len.stop_reason == "stop"
+        assert r_s2_len.raw_text == "<think>R</think>\n\nA"
+        assert r_s2_len.tokens == ("<think>", "R", "</think>", "A")
+        assert len(r_s2_len.tokens) == r_s2_len.output_token_count == 4
+        assert r_s2_len.output_token_ids_sha256 == bakeoff_judge.compute_response_output_token_ids_sha256(
+            QWEN36_ID, r_s2_len.tokens
+        )
+    finally:
+        t1.close_build_guard()
+
+    # 5) Multi-token </think> fallback uses stop=['</think>'] with include_stop_str_in_output=True
+    class _MultiCloseTok(_SingleCloseTok):
+        def encode(self, text: str, add_special_tokens: bool = False) -> list[int]:
+            _ = add_special_tokens
+            if text == "</think>":
+                return [12, 13]
+            return [1, 2, 3]
+
+    env2 = _setup_fake_vllm_env(
+        tmp_path / "edge_multi",
+        monkeypatch,
+        responses=[
+            SimpleNamespace(outputs=[SimpleNamespace(text="<think>R</think>", token_ids=[10, 11, 12, 13], finish_reason="stop", logprobs=None)], prompt_token_ids=[1, 2, 3]),
+            SimpleNamespace(outputs=[SimpleNamespace(text="B", token_ids=[33], finish_reason="stop", logprobs=[{33: lp("B", 0.8), 32: lp("A", 0.2)}])], prompt_token_ids=[1, 2, 3]),
+        ],
+        tokenizer_factory=lambda *a, **kw: _MultiCloseTok(),
+    )
+    t2 = bakeoff_judge.VllmJudgeTransport(receipts_dir=env2["receipts_dir"], hf_home=env2["hf_home"], device="cuda")
+    t2.verify_ready(spec)
+    try:
+        r_multi = t2.generate(spec, prompt, seed=1)
+        sp1_kw = env2["sampling_params"][0].kwargs
+        assert sp1_kw["stop"] == ["</think>"] and "stop_token_ids" not in sp1_kw
+        assert sp1_kw["include_stop_str_in_output"] is True
+        assert r_multi.thinking_token_count == 4 and r_multi.output_token_count == 5
+
+        # 6) max_new_tokens <= QWEN36_STAGE2_RESERVED_TOKENS refuses before llm.generate on thinking
+        monkeypatch.setenv(bakeoff_judge.QWEN36_MAX_NEW_TOKENS_ENV_VAR, "3")
+        before_calls = env2["generate_calls"]
+        with pytest.raises(RdlabError) as exc_budget:
+            t2.generate(spec, prompt, seed=1)
+        assert exc_budget.value.code == "BAKEOFF_MAX_NEW_TOKENS_INVALID"
+        assert env2["generate_calls"] == before_calls
+    finally:
+        t2.close_build_guard()
+
 

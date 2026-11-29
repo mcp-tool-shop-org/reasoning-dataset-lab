@@ -618,7 +618,7 @@ def _expected_call_specs_for_arm(
                 "call_seed": call_seed,
                 "seed_variant": seed_variant,
                 "arm": arm,
-                "max_new_tokens": int(max_new_tokens),
+                "max_new_tokens": bakeoff_judge.resolve_qwen36_arm_max_new_tokens(arm, int(max_new_tokens)),
             }
 
     canary_specs: dict[tuple[str, str], dict[str, Any]] = {}
@@ -638,7 +638,7 @@ def _expected_call_specs_for_arm(
                 "call_seed": None,
                 "seed_variant": seed_variant,
                 "arm": bakeoff_judge.QWEN36_NOTHINK_GREEDY_ARM,
-                "max_new_tokens": int(max_new_tokens),
+                "max_new_tokens": bakeoff_judge.QWEN36_READOUT_MAX_TOKENS,
             }
     return main_specs, canary_specs
 

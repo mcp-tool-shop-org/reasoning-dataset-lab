@@ -809,6 +809,58 @@ def test_journal_row_tamper_matrix_and_filter_jsonl(tmp_path: Path) -> None:
     )
     assert kept2 == 0 and dropped2 == 1 and sha2 == "" and not jpath.exists()
 
+    # Non-thinking arms expect per-arm max_new_tokens=1 on both main and canary specs even when configured max_new_tokens=32768.
+    nt_main, nt_canary = runpod_pod_windows._expected_call_specs_for_arm(
+        items=loaded,
+        schedule_seed=42,
+        arm="nothink-greedy",
+        repeats=1,
+        canary_calls=2,
+        seed_variant=bakeoff_judge.QWEN36_SEED_VARIANT_UNSET,
+        max_new_tokens=32768,
+    )
+    assert nt_main and nt_canary
+    assert all(s["max_new_tokens"] == 1 for s in nt_main.values())
+    assert all(s["max_new_tokens"] == 1 for s in nt_canary.values())
+    nt_key = next(iter(nt_main))
+    nt_spec = nt_main[nt_key]
+    nt_base: dict[str, Any] = {
+        "item_id": nt_key[0],
+        "order": nt_key[1],
+        "repeat_index": nt_key[2],
+        "canary": False,
+        "synthetic_items": True,
+        "judge_id": bakeoff_judge.QWEN36_JUDGE_ID,
+        "pass_mode": runpod_pod_windows.QWEN36_PASS_MODE,
+        "model_revision": bakeoff_judge.QWEN36_REVISION,
+        "arm": "nothink-greedy",
+        "library_pins": {"arm": "nothink-greedy", "seed_variant": None},
+        "seed_variant": None,
+        "call_seed": nt_spec["call_seed"],
+        "prompt_sha256": nt_spec["prompt_sha256"],
+        "max_new_tokens": 1,
+        "run_status": "ok",
+        "raw_generation": "A",
+        "output_token_ids_sha256": "a" * 64,
+        "state": "parsed",
+        "verdict_parse_status": "parsed",
+        "done_reason": "stop",
+        "raw_verdict": "supported",
+        "verdict": "supported",
+        "argmax_verdict": "supported",
+    }
+    nt_base["row_sha256"] = bakeoff_judge.compute_row_body_sha256(nt_base)
+    assert runpod_pod_windows._is_valid_journal_row(
+        dict(nt_base), expected_specs=nt_main, seen_keys=set(), synthetic_items=True, is_canary_file=False
+    )[0]
+    assert not runpod_pod_windows._is_valid_journal_row(
+        {**nt_base, "max_new_tokens": 32768},
+        expected_specs=nt_main,
+        seen_keys=set(),
+        synthetic_items=True,
+        is_canary_file=False,
+    )[0]
+
 
 def test_validation_branches_nonstub_subprocess_and_cli_errors(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     synth_items = _write_synthetic_items(tmp_path / "synth.jsonl", count=4)

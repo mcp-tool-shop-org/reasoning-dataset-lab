@@ -627,15 +627,15 @@ def test_sampler_presets_greedy_card_matched_and_max_new_tokens(
         transport.verify_ready(spec)
         for prompt in prompts:
             resp = transport.generate(spec, prompt, seed=42)
-            assert resp.max_new_tokens_used == 1024
+            assert resp.max_new_tokens_used == 1
     finally:
         transport.close_build_guard()
 
     sp_greedy, sp_card, sp_matched = [sp.kwargs for sp in env["sampling_params"]]
-    assert sp_greedy == {**bakeoff_judge.QWEN36_NOTHINK_GREEDY_SAMPLING, "max_tokens": 1024, "seed": None, "logprobs": 20}
-    assert sp_card["temperature"] == 0.7 and sp_card["top_p"] == 0.80 and sp_card["presence_penalty"] == 1.5
+    assert sp_greedy == {**bakeoff_judge.QWEN36_NOTHINK_GREEDY_SAMPLING, "max_tokens": 1, "seed": None, "logprobs": 20}
+    assert sp_card["temperature"] == 0.7 and sp_card["top_p"] == 0.80 and sp_card["presence_penalty"] == 1.5 and sp_card["max_tokens"] == 1
     assert isinstance(sp_card["seed"], int)
-    assert sp_matched["temperature"] == 1.0 and sp_matched["top_p"] == 0.95 and sp_matched["presence_penalty"] == 1.5
+    assert sp_matched["temperature"] == 0.6 and sp_matched["top_p"] == 0.95 and sp_matched["presence_penalty"] == 0.0 and sp_matched["max_tokens"] == 1
     assert isinstance(sp_matched["seed"], int) and sp_matched["seed"] != sp_card["seed"]
 
 

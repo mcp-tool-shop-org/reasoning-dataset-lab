@@ -347,10 +347,10 @@ def _setup_fake_vllm_with_dynamic_responder(
             }
             if is_thinking:
                 comp = SimpleNamespace(
-                    text="reasoning\n</think>\nA",
-                    token_ids=[41, 248069, 198, letter_id],
+                    text="reasoning\n</think>",
+                    token_ids=[41, 248069],
                     finish_reason="stop",
-                    logprobs=[None, None, None, lp_entry],
+                    logprobs=None,
                 )
             else:
                 comp = SimpleNamespace(
@@ -518,9 +518,9 @@ def test_single_engine_load_across_all_arms_with_real_pinned_template(
     assert {req["engine_id"] for req in env_state["requests"]} == {engine_id}
     assert env_state["llm_inits"][0]["enable_prefix_caching"] is False
 
-    # Call counts: thinking (4) + nothink-greedy (4 main + 2 canary) + nothink-card (8) + nothink-matched (8) = 26.
+    # Call counts: thinking (4 * 2 stages = 8) + nothink-greedy (4 main + 2 canary) + nothink-card (8) + nothink-matched (8) = 30.
     reqs = env_state["requests"]
-    assert len(reqs) == 26
+    assert len(reqs) == 30
     assert summary["status"] == "ok"
     assert summary["arms"] == ["thinking", "nothink-greedy", "nothink-card", "nothink-matched"]
     assert summary["completed_arms"] == summary["arms"]
@@ -529,20 +529,24 @@ def test_single_engine_load_across_all_arms_with_real_pinned_template(
     assert summary["stopped_between_arms"] is False
 
     # Verify per-request enable_thinking & SamplingParams transitions on the single engine instance.
-    thinking_reqs = reqs[:4]
-    greedy_reqs = reqs[4:10]
-    card_reqs = reqs[10:18]
-    matched_reqs = reqs[18:26]
-    assert all(r["is_thinking"] and r["prompt"].endswith("<think>\n") for r in thinking_reqs)
+    thinking_reqs = reqs[:8]
+    thinking_s1_reqs = thinking_reqs[0::2]
+    thinking_s2_reqs = thinking_reqs[1::2]
+    greedy_reqs = reqs[8:14]
+    card_reqs = reqs[14:22]
+    matched_reqs = reqs[22:30]
+    assert all(r["is_thinking"] and r["prompt"].endswith("<think>\n") for r in thinking_s1_reqs)
+    assert all((not r["is_thinking"]) and r["prompt"].endswith("</think>\n\n") for r in thinking_s2_reqs)
     assert all((not r["is_thinking"]) and r["prompt"].endswith("<think>\n\n</think>\n\n") for r in greedy_reqs + card_reqs + matched_reqs)
     # Identical user content between thinking and non-thinking calls.
-    assert {r["prompt"].split("<|im_start|>assistant\n")[0] for r in thinking_reqs} == {
+    assert {r["prompt"].split("<|im_start|>assistant\n")[0] for r in thinking_s1_reqs} == {
         r["prompt"].split("<|im_start|>assistant\n")[0] for r in greedy_reqs[:4]
     }
-    assert all(r["sampling"]["temperature"] == 1.0 and r["sampling"]["top_p"] == 0.95 and r["sampling"]["presence_penalty"] == 1.5 and r["sampling"]["seed"] is not None for r in thinking_reqs)
-    assert all(r["sampling"]["temperature"] == 0.0 and r["sampling"]["top_p"] == 1.0 and r["sampling"]["top_k"] == 0 and r["sampling"]["presence_penalty"] == 0.0 and r["sampling"]["seed"] is None for r in greedy_reqs)
-    assert all(r["sampling"]["temperature"] == 0.7 and r["sampling"]["top_p"] == 0.80 and r["sampling"]["seed"] is not None for r in card_reqs)
-    assert all(r["sampling"]["temperature"] == 1.0 and r["sampling"]["top_p"] == 0.95 and r["sampling"]["presence_penalty"] == 1.5 and r["sampling"]["seed"] is not None for r in matched_reqs)
+    assert all(r["sampling"]["temperature"] == 0.6 and r["sampling"]["top_p"] == 0.95 and r["sampling"]["presence_penalty"] == 0.0 and r["sampling"]["seed"] is not None for r in thinking_s1_reqs)
+    assert all(r["sampling"]["temperature"] == 0.0 and r["sampling"]["top_p"] == 1.0 and r["sampling"]["top_k"] == 0 and r["sampling"]["presence_penalty"] == 0.0 and r["sampling"]["max_tokens"] == 1 and r["sampling"]["seed"] is None for r in thinking_s2_reqs)
+    assert all(r["sampling"]["temperature"] == 0.0 and r["sampling"]["top_p"] == 1.0 and r["sampling"]["top_k"] == 0 and r["sampling"]["presence_penalty"] == 0.0 and r["sampling"]["max_tokens"] == 1 and r["sampling"]["seed"] is None for r in greedy_reqs)
+    assert all(r["sampling"]["temperature"] == 0.7 and r["sampling"]["top_p"] == 0.80 and r["sampling"]["max_tokens"] == 1 and r["sampling"]["seed"] is not None for r in card_reqs)
+    assert all(r["sampling"]["temperature"] == 0.6 and r["sampling"]["top_p"] == 0.95 and r["sampling"]["presence_penalty"] == 0.0 and r["sampling"]["max_tokens"] == 1 and r["sampling"]["seed"] is not None for r in matched_reqs)
 
     # Distinct deterministic seeds between card and matched repeat streams.
     assert derive_qwen36_call_seed("arms-it-0000", "AB", seed_variant="v1", arm="nothink-card", repeat_index=0) != derive_qwen36_call_seed("arms-it-0000", "AB", seed_variant="v1", arm="nothink-matched", repeat_index=0)
@@ -1391,7 +1395,7 @@ def test_failed_and_killed_arms_refused_by_scorer_while_completed_arm_scores(
                     greedy_seen = sum(
                         1
                         for rq in env_state["requests"]
-                        if (not rq["is_thinking"]) and rq["sampling"]["temperature"] == 0.0
+                        if rq["prompt"].endswith("<think>\n\n</think>\n\n") and rq["sampling"]["temperature"] == 0.0
                     )
                     if greedy_seen >= 2:
                         raise RuntimeError("injected mid-arm failure on nothink-greedy")
@@ -2058,7 +2062,7 @@ def test_reconcile_rejects_stale_wrong_config_arm_without_side_effects(
     )
     stale_done_path = stale_card_dir / "judge_done" / done_fn
     stale_done_bytes_before = stale_done_path.read_bytes()
-    assert json.loads(stale_done_bytes_before)["max_new_tokens"] == 1024
+    assert json.loads(stale_done_bytes_before)["max_new_tokens"] == 1
 
     # Part A: Test direct SIGKILL child in a reused dir where stale `nothink-card` was never started by the job
     # (and child dies during `thinking`, so `nothink-card` is NOT in `prior_completed_set`).
@@ -2191,6 +2195,7 @@ os.kill(os.getpid(), signal.SIGKILL)
     monkeypatch.delenv(bakeoff_judge.QWEN36_ARMS_ENV_VAR, raising=False)
     monkeypatch.setenv(bakeoff_judge.QWEN36_MAX_NEW_TOKENS_ENV_VAR, "1024")
     monkeypatch.setenv(bakeoff_judge.QWEN36_ARM_ENV_VAR, "nothink-card")
+    monkeypatch.setenv(bakeoff_judge.QWEN36_REPEATS_ENV_VAR, "2")
     run_bakeoff_judge(
         part_dir=items_path,
         output_dir=stale_dir_b / "arms" / "nothink-card",
@@ -2206,6 +2211,7 @@ os.kill(os.getpid(), signal.SIGKILL)
         run_canary=False,
     )
     monkeypatch.delenv(bakeoff_judge.QWEN36_ARM_ENV_VAR, raising=False)
+    monkeypatch.delenv(bakeoff_judge.QWEN36_REPEATS_ENV_VAR, raising=False)
     monkeypatch.setenv(bakeoff_judge.QWEN36_MAX_NEW_TOKENS_ENV_VAR, "2048")
 
     # Stop right after thinking via should_stop_between_arms so we observe job-start marking of `nothink-card`.
@@ -2305,7 +2311,7 @@ def test_per_arm_receipts_preserve_arm_results_and_filter_judges_and_tar_allows_
         assert arm_rec["arms"] == list(arms)
         assert isinstance(arm_rec.get("rows_sha256"), str) and len(arm_rec["rows_sha256"]) == 64
         assert arm_rec["repeats"] == (2 if arm_name in ("nothink-card", "nothink-matched") else 1)
-        assert arm_rec["max_new_tokens"] == 2048
+        assert arm_rec["max_new_tokens"] == (2048 if arm_name == "thinking" else 1)
         assert "schedule_sha256" in arm_rec
         assert "qwen36_arms" in arm_rec
         # Filtered `judges` dict keyed strictly by `qwen3.6-35b-a3b` for that arm:
