@@ -2484,6 +2484,13 @@ def _install_real_mode_pod_harness(
     (synthetic_cuda / "include").mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("CUDA_HOME", str(synthetic_cuda))
     monkeypatch.delenv("CUDA_PATH", raising=False)
+    # CI installs no torch. The counted-window determinism check imports it in-process, so stand one in the way
+    # test_colab_judge_qwen36.py does (sys.modules entry with a no-op use_deterministic_algorithms).
+    monkeypatch.setitem(
+        sys.modules,
+        "torch",
+        types.SimpleNamespace(__version__="2.14.0", use_deterministic_algorithms=lambda *_a, **_kw: None),
+    )
 
     calls: dict[str, list[Any]] = {
         "nvidia_smi": [],
