@@ -6,6 +6,12 @@ All notable changes to `reasoning-dataset-lab` are documented here. The format i
 
 ## Unreleased
 
+## [0.8.1] - 2026-12-01
+
+- fix(colab): harden exclude-incomplete and reverify-unverified (#104) (#156)
+- fix(colab): elephant-1 disk sizing routes, install-record receipt check, and installer nits (#94) (#157)
+- test(colab): drop unpaired L4 High-RAM row (#77) and share filled-goldens builder (#158)
+
 ### Qwen3.6 two-stage post-`</think>` readout, precise-task Thinking sampling, and fair `N0` parity
 
 - **Two-stage post-`</think>` `vLLM` readout & `MuJudgeAdapter.SYSTEM_PROMPT` parity (`src/reasoning_dataset_lab/pilot_b/bakeoff_judge.py`, `scripts/colab/runpod_pod_windows.py`):** added `MuJudgeAdapter.SYSTEM_PROMPT` to `Qwen36ChoiceAdapter` across all four Qwen3.6 arms (`thinking`, `nothink-greedy`, `nothink-card`, `nothink-matched`) while keeping `(system, user)` messages byte-identical across arms; split `thinking` generation in `VllmJudgeTransport.generate` into Stage 1 (`</think>` stop via single-token `stop_token_ids` or `stop=["</think>"]` fallback with `include_stop_str_in_output=True`, `logprobs=None`, `max_tokens = configured_max_new_tokens - QWEN36_STAGE2_RESERVED_TOKENS [3]`) plus Stage 2 greedy 1-token `logprobs=20` readout (`QWEN36_STAGE2_READOUT_SAMPLING`, `seed=None`) continuing directly at the native `</think>\n\n` template boundary (`QWEN36_POST_THINK_DELIMITER`) and skipping Stage 2 cleanly on Stage-1 abort, length truncation, or missing `</think>`, while excluding the injected `"\n\n"` delimiter from `tokens`/`token_ids` so `len(tokens) == output_token_count == generated_token_count == len(stage1) + len(stage2)` matches `output_token_ids_sha256`; updated `QWEN36_THINKING_SAMPLING` (and `QWEN36_NOTHINK_MATCHED_SAMPLING` alias) to Qwen3.6's precise-task tuple (`temperature=0.6`, `presence_penalty=0.0`, `top_p=0.95`, `top_k=20`, `min_p=0.0`, `repetition_penalty=1.0`); enforced `max_tokens=1` (`QWEN36_READOUT_MAX_TOKENS`) across all three `nothink-*` arms via `resolve_qwen36_arm_max_new_tokens` (wired into `run_bakeoff_judge`, `qwen36_row_fields`, `_is_qwen36_arm_complete`, `qwen36_fake_response`, and `runpod_pod_windows._expected_call_specs_for_arm`, normalizing single-token `finish_reason="length"` to `done_reason="stop"`); and kept `QWEN36_MAX_NUM_SEQS=1`.
