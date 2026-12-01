@@ -39,22 +39,7 @@ from tests.fixtures import fake_colab  # noqa: E402
 
 
 def _filled_goldens(path: Path) -> Path:
-    doc = json.loads((SCRIPTS_COLAB_DIR / "boot_gatekeeper_goldens.json").read_text(encoding="utf-8"))
-    doc["card_types"]["A100"]["prompts"] = {
-        sp["prompt_id"]: {"output_token_ids_sha256": "d" * 64} for sp in doc["synthetic_prompts"]
-    }
-    doc["promoted_provenance"] = {
-        "window_id": "window-lc-real-01",
-        "session_env_sha256": "a" * 64,
-        "session_fingerprint_sha256": "b" * 64,
-        "mode": "lock-check",
-        "lock_check_phase": "anchors",
-        "card_type": "A100",
-        "hash_source": "real_transport",
-        "stub_transport": False,
-        "filled_goldens_sha256": "c" * 64,
-        "filled_goldens_body_sha256": "e" * 64,
-    }
+    doc = tbg._filled_goldens_doc("d", filled_goldens_sha256="c" * 64, filled_goldens_body_sha256="e" * 64)
     doc["goldens_body_sha256"] = vm_judges.compute_goldens_body_sha256(doc)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(doc), encoding="utf-8")
@@ -537,22 +522,7 @@ def test_gpu_window_below_the_floor_logs_and_runs(tmp_path: Path) -> None:
 
 
 def _stub_marked_goldens(path: Path, how: str) -> Path:
-    doc = json.loads((SCRIPTS_COLAB_DIR / "boot_gatekeeper_goldens.json").read_text(encoding="utf-8"))
-    doc["card_types"]["A100"]["prompts"] = {
-        sp["prompt_id"]: {"output_token_ids_sha256": "d" * 64} for sp in doc["synthetic_prompts"]
-    }
-    doc["promoted_provenance"] = {
-        "window_id": "window-lc-real-01",
-        "session_env_sha256": "a" * 64,
-        "session_fingerprint_sha256": "b" * 64,
-        "mode": "lock-check",
-        "lock_check_phase": "anchors",
-        "card_type": "A100",
-        "hash_source": "real_transport",
-        "stub_transport": False,
-        "filled_goldens_sha256": "c" * 64,
-        "filled_goldens_body_sha256": "e" * 64,
-    }
+    doc = tbg._filled_goldens_doc("d", filled_goldens_sha256="c" * 64, filled_goldens_body_sha256="e" * 64)
     if how == "synthetic":
         doc["card_types"]["A100"]["synthetic_fake_hash"] = True
     else:
