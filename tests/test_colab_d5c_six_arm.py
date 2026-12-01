@@ -3793,3 +3793,541 @@ def test_reverify_and_exclude_incomplete_never_rewrite_time_one_summary_or_progr
     assert rev_res.returncode == 0, rev_res.stderr
     _assert_untouched_and_equal_to_tar()
     assert run_records.collect_run_unverified_passes(out_dir) == []
+
+
+def test_exclude_incomplete_by_restricted_to_seat_name_pattern(tmp_path: Path) -> None:
+    """Issue #104 Must: `--by` reaches `merge_receipt.json` and the public score report, so it must be restricted to
+    a strict seat-name/operator token (`^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$`, matching the `--by` convention already
+    carried by `scripts/colab/merge_shards.py`'s `SAFE_IDENTIFIER_RE` and `run_records._SAFE_UNVERIFIED_TOKEN_RE`
+    judge-id tokens): free text, spaces, slashes, quotes, an empty string, and an overly long string must all refuse
+    cleanly with `EXCLUDE_INCOMPLETE_INVALID_BY` (CLI rc 2) without moving any files, while seat-name tokens (and the
+    'operator' default) succeed."""
+    import subprocess
+
+    vm_py = Path(__file__).resolve().parents[1] / "scripts" / "colab" / "vm_judges.py"
+    items_p = _make_synthetic_public_items(tmp_path / "by_items", count=4)
+    d3_spec = JUDGE_SPECS["d3-mini"]
+
+    def _make_run(name: str) -> Path:
+        out_dir = tmp_path / name
+        bakeoff_judge.run_bakeoff_judge(
+            part_dir=items_p,
+            output_dir=out_dir,
+            judge="d3-mini",
+            pass_mode="binary",
+            fake_transport=True,
+            allow_remote_code_reviewed=d3_spec.revision,
+        )
+        (out_dir / "rows" / "flow-judge-v0.1.jsonl").write_text(
+            '{"judge_id":"flow-judge-v0.1","partial":true}\n', encoding="utf-8"
+        )
+        bakeoff_judge.close_bakeoff_outputs(out_dir)
+        (out_dir / run_records.OUTCOME_DRAFT_FILENAME).write_text(
+            json.dumps({"pass_mode": "binary", "judges_completed": ["d3-mini"], "unverified_passes": []}) + "\n",
+            encoding="utf-8",
+        )
+        return out_dir
+
+    bad_by_values = (
+        "free text here",
+        "a/b",
+        'quo"te',
+        "",
+        "   ",
+        "B" * 33,
+        "-leadingdash",
+        "_leadingunderscore",
+        ".leadingdot",
+        "a b",
+        "'single'",
+    )
+    for idx, bad_by in enumerate(bad_by_values):
+        bad_dir = _make_run(f"by_bad_{idx}")
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(vm_py),
+                "exclude-incomplete",
+                str(bad_dir),
+                "--judge",
+                "flow-judge-v0.1",
+                "--pass-mode",
+                "binary",
+                f"--by={bad_by}",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert proc.returncode == 2, (bad_by, proc.stdout, proc.stderr)
+        assert "EXCLUDE_INCOMPLETE_INVALID_BY" in proc.stderr, (bad_by, proc.stderr)
+        assert (bad_dir / "rows" / "flow-judge-v0.1.jsonl").is_file()
+        assert not (bad_dir / "rows.incomplete").exists()
+
+    good_by_values = ("operator", "seat-rd", "reviewer-2", "Q.A_1", "A" * 32)
+    for idx, good_by in enumerate(good_by_values):
+        good_dir = _make_run(f"by_good_{idx}")
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(vm_py),
+                "exclude-incomplete",
+                str(good_dir),
+                "--judge",
+                "flow-judge-v0.1",
+                "--pass-mode",
+                "binary",
+                f"--by={good_by}",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert proc.returncode == 0, (good_by, proc.stdout, proc.stderr)
+        rep = json.loads(proc.stdout)
+        assert rep["excluded"]["by"] == good_by
+
+    # Omitting `--by` still defaults cleanly to "operator" (argparse default, unaffected by the new check).
+    default_dir = _make_run("by_default")
+    proc_default = subprocess.run(
+        [sys.executable, str(vm_py), "exclude-incomplete", str(default_dir), "--judge", "flow-judge-v0.1", "--pass-mode", "binary"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert proc_default.returncode == 0, proc_default.stderr
+    assert json.loads(proc_default.stdout)["excluded"]["by"] == "operator"
+
+    # Direct (non-CLI) call: an invalid --by refuses the same way, with no files moved.
+    direct_dir = _make_run("by_direct")
+    with pytest.raises(vm_judges.RefusalError) as exc_direct:
+        vm_judges.exclude_incomplete(direct_dir, judge_id="flow-judge-v0.1", pass_mode="binary", by="not ok")
+    assert exc_direct.value.code == "EXCLUDE_INCOMPLETE_INVALID_BY"
+    assert (direct_dir / "rows" / "flow-judge-v0.1.jsonl").is_file()
+
+
+def test_exclude_incomplete_refuses_shared_judge_done_trap_for_wrong_legacy_pass_mode(tmp_path: Path) -> None:
+    """Issue #104 B-1: `binary`, `three_way`, and `three_way_contradicted` share `judge_done/<judge>.json`. Running
+    `exclude-incomplete --judge J --pass-mode three_way` on a timed-out `J:binary` (a `judge_pass_done` record in
+    `progress.jsonl`, not yet in `judges_completed`) must refuse cleanly (`EXCLUDE_INCOMPLETE_SHARED_DONE_TRAP`)
+    WITHOUT moving binary's `judge_done` file; `exclude-incomplete --pass-mode binary` (which still correctly refuses
+    `EXCLUDE_INCOMPLETE_HAS_PROGRESS_DONE`, pointing at reverify) and `reverify-unverified` must still work afterwards."""
+    import subprocess
+
+    vm_py = Path(__file__).resolve().parents[1] / "scripts" / "colab" / "vm_judges.py"
+    items_p = _make_synthetic_public_items(tmp_path / "b1_items", count=4)
+    out_dir = tmp_path / "b1_run"
+    d3_spec = JUDGE_SPECS["d3-mini"]
+    bakeoff_judge.run_bakeoff_judge(
+        part_dir=items_p,
+        output_dir=out_dir,
+        judge="d3-mini",
+        pass_mode="binary",
+        fake_transport=True,
+        allow_remote_code_reviewed=d3_spec.revision,
+    )
+    bakeoff_judge.close_bakeoff_outputs(out_dir)
+
+    # Simulate "d3-mini:binary" timed out: judge_done/d3-mini.json + rows/d3-mini.jsonl stay on disk, a
+    # judge_pass_done record for d3-mini:binary lands in progress.jsonl, but d3-mini is NOT (yet) in judges_completed.
+    d3_done = json.loads((out_dir / "judge_done" / "d3-mini.json").read_text(encoding="utf-8"))
+    d3_sha = str(d3_done["sha256"])
+    (out_dir / "progress.jsonl").write_text(
+        json.dumps({"kind": "judge_pass_done", "judge": "d3-mini", "pass_mode": "binary", "sha256": d3_sha}) + "\n",
+        encoding="utf-8",
+    )
+    (out_dir / run_records.OUTCOME_DRAFT_FILENAME).write_text(
+        json.dumps({"pass_mode": "binary", "judges_completed": [], "unverified_passes": []}) + "\n",
+        encoding="utf-8",
+    )
+
+    # Exact B-1 trap: a WRONG legacy --pass-mode (three_way) must refuse, not move the shared judge_done file.
+    wrong_mode_proc = subprocess.run(
+        [sys.executable, str(vm_py), "exclude-incomplete", str(out_dir), "--judge", "d3-mini", "--pass-mode", "three_way"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert wrong_mode_proc.returncode == 2, wrong_mode_proc.stdout
+    assert "EXCLUDE_INCOMPLETE_SHARED_DONE_TRAP" in wrong_mode_proc.stderr
+    assert (out_dir / "judge_done" / "d3-mini.json").is_file()
+    assert (out_dir / "rows" / "d3-mini.jsonl").is_file()
+    assert not (out_dir / "rows.incomplete").exists()
+
+    # Same trap for the other sharing legacy mode.
+    wrong_mode_2_proc = subprocess.run(
+        [sys.executable, str(vm_py), "exclude-incomplete", str(out_dir), "--judge", "d3-mini", "--pass-mode", CONTRA],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert wrong_mode_2_proc.returncode == 2
+    assert "EXCLUDE_INCOMPLETE_SHARED_DONE_TRAP" in wrong_mode_2_proc.stderr
+    assert (out_dir / "judge_done" / "d3-mini.json").is_file()
+
+    # The CORRECT mode (binary) still refuses to exclude it (it has its own progress record -> re-verify, not
+    # exclude), per the pre-existing `EXCLUDE_INCOMPLETE_HAS_PROGRESS_DONE` guard; file still untouched either way.
+    right_mode_excl_proc = subprocess.run(
+        [sys.executable, str(vm_py), "exclude-incomplete", str(out_dir), "--judge", "d3-mini", "--pass-mode", "binary"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert right_mode_excl_proc.returncode == 2
+    assert "EXCLUDE_INCOMPLETE_HAS_PROGRESS_DONE" in right_mode_excl_proc.stderr
+    assert (out_dir / "judge_done" / "d3-mini.json").is_file()
+
+    # `reverify-unverified` (using the correct mode's progress record) verifies it cleanly - the one way out.
+    rev_proc = subprocess.run(
+        [sys.executable, str(vm_py), "reverify-unverified", str(out_dir)],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert rev_proc.returncode == 0, rev_proc.stderr
+    rev_rep = json.loads(rev_proc.stdout)
+    assert rev_rep["verified"] == ["d3-mini:binary"]
+    odoc = json.loads((out_dir / run_records.OUTCOME_DRAFT_FILENAME).read_text(encoding="utf-8"))
+    assert odoc["judges_completed"] == ["d3-mini"]
+
+
+def test_reverify_unverified_skips_excluded_pass_even_when_files_and_progress_are_present(tmp_path: Path) -> None:
+    """Issue #104 B-3 (1): pin the `excluded_keys` skip in `reverify_unverified`'s `_add_candidate` directly - unlike
+    the pre-existing S2 regression (where `exclude-incomplete` already moved the files away, so file absence alone
+    would keep the pass out regardless of whether the exclusion-keys skip does anything), here rows/judge_done files
+    AND a matching `progress.jsonl` record are left on disk for an already-excluded pass, so only the
+    `excluded_incomplete_passes` skip (not file absence) can be keeping it out of `verified`/`still_unverified` and
+    out of `judges_completed`. Also pins the nit that the skip is reported explicitly as `excluded_skipped`."""
+    items_p = _make_synthetic_public_items(tmp_path / "skip_items", count=4)
+    out_dir = tmp_path / "skip_run"
+    d3_spec = JUDGE_SPECS["d3-mini"]
+    bakeoff_judge.run_bakeoff_judge(
+        part_dir=items_p,
+        output_dir=out_dir,
+        judge="d3-mini",
+        pass_mode="binary",
+        fake_transport=True,
+        allow_remote_code_reviewed=d3_spec.revision,
+    )
+    bakeoff_judge.close_bakeoff_outputs(out_dir)
+    d3_done = json.loads((out_dir / "judge_done" / "d3-mini.json").read_text(encoding="utf-8"))
+    d3_sha = str(d3_done["sha256"])
+
+    # Manually record d3-mini:binary as EXCLUDED (as `exclude-incomplete` would), but leave its rows/judge_done
+    # files and a matching marker + progress.jsonl record in place, as a stray re-fetch or crash-recovery artefact
+    # would - indistinguishable from a legitimate unverified candidate by on-disk state alone.
+    (out_dir / run_records.OUTCOME_DRAFT_FILENAME).write_text(
+        json.dumps(
+            {
+                "pass_mode": "binary",
+                "judges_completed": [],
+                "unverified_passes": [],
+                "excluded_incomplete_passes": [
+                    {
+                        "judge_id": "d3-mini",
+                        "pass_mode": "binary",
+                        "pass": "d3-mini:binary",
+                        "by": "operator",
+                        "at": "2026-01-01T00:00:00Z",
+                        "moved_files": [],
+                    }
+                ],
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (out_dir / "progress.jsonl").write_text(
+        json.dumps({"kind": "judge_pass_done", "judge": "d3-mini", "pass_mode": "binary", "sha256": d3_sha}) + "\n",
+        encoding="utf-8",
+    )
+    (out_dir / run_records.UNVERIFIED_JUDGE_DONE_FILENAME).write_text(
+        "d3-mini\tbinary\td3-mini.json\n", encoding="utf-8"
+    )
+
+    rc, rep = vm_judges.reverify_unverified(out_dir)
+    assert rc == 0, rep
+    assert rep["verified"] == []
+    assert rep["still_unverified"] == []
+    assert rep["excluded_skipped"] == ["d3-mini:binary"]
+    odoc = json.loads((out_dir / run_records.OUTCOME_DRAFT_FILENAME).read_text(encoding="utf-8"))
+    assert odoc["judges_completed"] == []
+    assert odoc["unverified_passes"] == []
+    assert not (out_dir / run_records.UNVERIFIED_JUDGE_DONE_FILENAME).exists()
+    assert odoc["reverify_unverified_history"][-1]["excluded_skipped"] == ["d3-mini:binary"]
+
+
+def test_excluded_done_names_keyed_on_excluded_passs_own_file_not_other_judges(tmp_path: Path) -> None:
+    """Issue #104 B-3 (3): `excluded_done_names` in `reverify_unverified` must key off the excluded pass's own
+    `(judge_id, pass_mode)` -> filename, not sweep an unrelated judge's completed `judge_done` file off
+    `judges_completed` just because it sits in the same `judge_done/` directory or shares a pass_mode."""
+    items_p = _make_synthetic_public_items(tmp_path / "edn_items", count=6)
+    out_dir = tmp_path / "edn_run"
+    for jid in ("d3-mini", FLASH):
+        spec = JUDGE_SPECS[jid]
+        bakeoff_judge.run_bakeoff_judge(
+            part_dir=items_p,
+            output_dir=out_dir,
+            judge=jid,
+            pass_mode=CONTRA,
+            fake_transport=True,
+            allow_remote_code_reviewed=spec.revision if spec.requires_remote_code else None,
+        )
+    bakeoff_judge.close_bakeoff_outputs(out_dir)
+    done_name_d3 = three_way_wording.judge_done_filename_for_pass("d3-mini", CONTRA)
+    done_name_flash = three_way_wording.judge_done_filename_for_pass(FLASH, CONTRA)
+    assert done_name_d3 == "d3-mini.json" and done_name_flash == f"{FLASH}.json"
+    (out_dir / run_records.OUTCOME_DRAFT_FILENAME).write_text(
+        json.dumps(
+            {
+                "pass_mode": CONTRA,
+                "judges_completed": [FLASH],
+                "unverified_passes": [],
+                "excluded_incomplete_passes": [
+                    {
+                        "judge_id": "d3-mini",
+                        "pass_mode": CONTRA,
+                        "pass": f"d3-mini:{CONTRA}",
+                        "by": "operator",
+                        "at": "2026-01-01T00:00:00Z",
+                        "moved_files": [],
+                    }
+                ],
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    # Record d3-mini's pass as excluded (its judge_done/d3-mini.json removed); FLASH's own completed
+    # judge_done/d3-flash.json stays untouched and must stay in judges_completed.
+    (out_dir / "judge_done" / done_name_d3).unlink()
+    (out_dir / "rows" / f"d3-mini.{CONTRA}.jsonl").unlink()
+    assert (out_dir / "judge_done" / done_name_flash).is_file()
+
+    rc, rep = vm_judges.reverify_unverified(out_dir)
+    assert rc == 0, rep
+    odoc_after = json.loads((out_dir / run_records.OUTCOME_DRAFT_FILENAME).read_text(encoding="utf-8"))
+    assert odoc_after["judges_completed"] == [FLASH]
+
+
+def test_judges_completed_non_string_element_refuses_in_exclude_and_reverify(tmp_path: Path) -> None:
+    """Issue #104 B-3 (2): a non-string ELEMENT in `outcome.draft.json["judges_completed"]` (not merely "the field
+    is not a list") must refuse MALFORMED in both `exclude-incomplete` and `reverify-unverified`, without moving or
+    pruning anything."""
+    items_p = _make_synthetic_public_items(tmp_path / "jc_items", count=4)
+    out_dir = tmp_path / "jc_run"
+    d3_spec = JUDGE_SPECS["d3-mini"]
+    bakeoff_judge.run_bakeoff_judge(
+        part_dir=items_p,
+        output_dir=out_dir,
+        judge="d3-mini",
+        pass_mode="binary",
+        fake_transport=True,
+        allow_remote_code_reviewed=d3_spec.revision,
+    )
+    (out_dir / "rows" / "flow-judge-v0.1.jsonl").write_text(
+        '{"judge_id":"flow-judge-v0.1","partial":true}\n', encoding="utf-8"
+    )
+    bakeoff_judge.close_bakeoff_outputs(out_dir)
+    (out_dir / run_records.OUTCOME_DRAFT_FILENAME).write_text(
+        json.dumps({"pass_mode": "binary", "judges_completed": ["d3-mini", 123], "unverified_passes": []}) + "\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(vm_judges.RefusalError) as exc_excl:
+        vm_judges.exclude_incomplete(out_dir, judge_id="flow-judge-v0.1", pass_mode="binary")
+    assert exc_excl.value.code == "EXCLUDE_INCOMPLETE_MALFORMED"
+    assert (out_dir / "rows" / "flow-judge-v0.1.jsonl").is_file()
+    assert not (out_dir / "rows.incomplete").exists()
+
+    with pytest.raises(vm_judges.RefusalError) as exc_rev:
+        vm_judges.reverify_unverified(out_dir)
+    assert exc_rev.value.code == "REVERIFY_UNVERIFIED_MALFORMED"
+
+
+def test_merge_shards_check_shard_unverified_passes_refuses_malformed_exclusion_list(tmp_path: Path) -> None:
+    """Issue #104 B-3 (4): `merge_shards._check_shard_unverified_passes` reads each shard's
+    `excluded_incomplete_passes` via `read_excluded_incomplete_passes`; a malformed entry (not a JSON object) must
+    refuse `MERGE_UNVERIFIED_PASS`, not merge silently."""
+    import merge_shards
+
+    sdir = tmp_path / "ms_bad_shard"
+    sdir.mkdir()
+    (sdir / run_records.OUTCOME_DRAFT_FILENAME).write_text(
+        json.dumps(
+            {
+                "pass_mode": "binary",
+                "judges_completed": [],
+                "unverified_passes": [],
+                "excluded_incomplete_passes": ["not-an-object"],
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(merge_shards.MergeRefusalError) as exc_merge:
+        merge_shards._check_shard_unverified_passes(
+            sdir, expected_spec="1/1", manifest_pass_mode="binary", allow_unverified=False
+        )
+    assert exc_merge.value.failure_class == "MERGE_UNVERIFIED_PASS"
+    assert "excluded_incomplete_passes" in exc_merge.value.detail
+
+
+def test_reverify_unverified_refuses_malformed_excluded_incomplete_passes_entry(tmp_path: Path) -> None:
+    """Issue #104 B-3 (5): `reverify_unverified` validates `outcome.draft.json`'s `excluded_incomplete_passes` itself
+    (its own check, ahead of and separate from `read_excluded_incomplete_passes`); a non-list value and a `Mapping`
+    entry naming an unknown judge/pass_mode must both refuse `REVERIFY_UNVERIFIED_MALFORMED`."""
+    items_p = _make_synthetic_public_items(tmp_path / "rmx_items", count=4)
+    out_dir = tmp_path / "rmx_run"
+    d3_spec = JUDGE_SPECS["d3-mini"]
+    bakeoff_judge.run_bakeoff_judge(
+        part_dir=items_p,
+        output_dir=out_dir,
+        judge="d3-mini",
+        pass_mode="binary",
+        fake_transport=True,
+        allow_remote_code_reviewed=d3_spec.revision,
+    )
+    bakeoff_judge.close_bakeoff_outputs(out_dir)
+
+    (out_dir / run_records.OUTCOME_DRAFT_FILENAME).write_text(
+        json.dumps(
+            {
+                "pass_mode": "binary",
+                "judges_completed": ["d3-mini"],
+                "unverified_passes": [],
+                "excluded_incomplete_passes": "not-a-list",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(vm_judges.RefusalError) as exc_not_list:
+        vm_judges.reverify_unverified(out_dir)
+    assert exc_not_list.value.code == "REVERIFY_UNVERIFIED_MALFORMED"
+
+    (out_dir / run_records.OUTCOME_DRAFT_FILENAME).write_text(
+        json.dumps(
+            {
+                "pass_mode": "binary",
+                "judges_completed": ["d3-mini"],
+                "unverified_passes": [],
+                "excluded_incomplete_passes": [{"judge_id": "no-such-judge", "pass_mode": "binary"}],
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(vm_judges.RefusalError) as exc_bad_entry:
+        vm_judges.reverify_unverified(out_dir)
+    assert exc_bad_entry.value.code == "REVERIFY_UNVERIFIED_MALFORMED"
+
+
+def test_reverify_unverified_progress_candidate_treats_dangling_symlink_as_present(tmp_path: Path) -> None:
+    """Issue #104 B-3 (6): the progress-passes on-disk candidate condition uses `.exists() or .is_symlink()` (not
+    the near-equivalent `.is_file()`), so a dangling symlink at `rows/<judge>.jsonl` still counts as "present" and
+    keeps that pass a reverify candidate (still unverified) instead of silently vanishing as if nothing were there."""
+    probe = tmp_path / "symlink_probe"
+    try:
+        probe.symlink_to(tmp_path / "probe_missing")
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"symlinks unavailable on this host: {exc}")
+    finally:
+        if probe.is_symlink():
+            probe.unlink()
+
+    items_p = _make_synthetic_public_items(tmp_path / "dangle_items", count=4)
+    out_dir = tmp_path / "dangle_run"
+    d3_spec = JUDGE_SPECS["d3-mini"]
+    bakeoff_judge.run_bakeoff_judge(
+        part_dir=items_p,
+        output_dir=out_dir,
+        judge="d3-mini",
+        pass_mode="binary",
+        fake_transport=True,
+        allow_remote_code_reviewed=d3_spec.revision,
+    )
+    bakeoff_judge.close_bakeoff_outputs(out_dir)
+    d3_done = json.loads((out_dir / "judge_done" / "d3-mini.json").read_text(encoding="utf-8"))
+    d3_sha = str(d3_done["sha256"])
+
+    # A second, timed-out judge whose rows file is a dangling symlink (e.g. a crash mid-rename), with no judge_done
+    # file and no marker entry - only progress.jsonl names it.
+    (out_dir / run_records.OUTCOME_DRAFT_FILENAME).write_text(
+        json.dumps({"pass_mode": "binary", "judges_completed": ["d3-mini"], "unverified_passes": []}) + "\n",
+        encoding="utf-8",
+    )
+    dangling_rows = out_dir / "rows" / "flow-judge-v0.1.jsonl"
+    dangling_rows.symlink_to(out_dir / "rows" / "does-not-exist.jsonl")
+    (out_dir / "progress.jsonl").write_text(
+        json.dumps({"kind": "judge_pass_done", "judge": "flow-judge-v0.1", "pass_mode": "binary", "sha256": "c" * 64})
+        + "\n"
+        + json.dumps({"kind": "judge_pass_done", "judge": "d3-mini", "pass_mode": "binary", "sha256": d3_sha})
+        + "\n",
+        encoding="utf-8",
+    )
+
+    rc, rep = vm_judges.reverify_unverified(out_dir)
+    assert rc == 2, rep
+    assert rep["still_unverified"] == ["flow-judge-v0.1:binary"]
+    assert dangling_rows.is_symlink()
+
+
+def test_format_bakeoff_score_markdown_guards_missing_pass_key(tmp_path: Path) -> None:
+    """Issue #104 Nit: an exclusion entry missing the "pass" key (a malformed upstream record) must not raise
+    `KeyError` in the markdown writer; it must fall back to `judge_id:pass_mode`, or `?:?` when even those are absent."""
+    report: dict[str, Any] = {
+        "pilot_banner": "pilot",
+        "outputs_closed_sha256": "a" * 64,
+        "schedule_sha256": "b" * 64,
+        "split_item_counts": {"dev": 0, "test": 0, "total": 0},
+        "judges": [],
+        "excluded_incomplete_passes": [{"judge_id": "flow-judge-v0.1", "pass_mode": "binary"}],
+    }
+    md = bakeoff_judge_score.format_bakeoff_score_markdown(report)
+    assert "flow-judge-v0.1:binary" in md
+
+    report["excluded_incomplete_passes"] = [{}]
+    md_unknown = bakeoff_judge_score.format_bakeoff_score_markdown(report)
+    assert "?:?" in md_unknown
+
+
+def test_exclude_incomplete_skips_noop_outputs_closed_amendment_for_never_closed_file(tmp_path: Path) -> None:
+    """Issue #104 Nit: excluding a file that was never listed in `outputs-closed.json` must not append a no-op
+    amendment entry with an unchanged hash - `outputs-closed.json` must be left byte-identical."""
+    items_p = _make_synthetic_public_items(tmp_path / "noop_items", count=4)
+    out_dir = tmp_path / "noop_run"
+    d3_spec = JUDGE_SPECS["d3-mini"]
+    bakeoff_judge.run_bakeoff_judge(
+        part_dir=items_p,
+        output_dir=out_dir,
+        judge="d3-mini",
+        pass_mode="binary",
+        fake_transport=True,
+        allow_remote_code_reviewed=d3_spec.revision,
+    )
+    bakeoff_judge.close_bakeoff_outputs(out_dir)
+    (out_dir / run_records.OUTCOME_DRAFT_FILENAME).write_text(
+        json.dumps({"pass_mode": "binary", "judges_completed": ["d3-mini"], "unverified_passes": []}) + "\n",
+        encoding="utf-8",
+    )
+    closed_path = out_dir / "outputs-closed.json"
+    closed_before_bytes = closed_path.read_bytes()
+    closed_before = json.loads(closed_before_bytes.decode("utf-8"))
+    assert "rows/flow-judge-v0.1.jsonl" not in closed_before["files"]
+    assert "amendments" not in closed_before
+    closed_mtime_ns = closed_path.stat().st_mtime_ns
+
+    # A partial rows file for flow-judge-v0.1 appears AFTER outputs-closed.json was written (never part of the
+    # closed manifest - e.g. a stray write after closure).
+    (out_dir / "rows" / "flow-judge-v0.1.jsonl").write_text(
+        '{"judge_id":"flow-judge-v0.1","partial":true}\n', encoding="utf-8"
+    )
+
+    rc, rep = vm_judges.exclude_incomplete(out_dir, judge_id="flow-judge-v0.1", pass_mode="binary")
+    assert rc == 0, rep
+    assert (out_dir / "rows.incomplete" / "flow-judge-v0.1.jsonl").is_file()
+    assert closed_path.read_bytes() == closed_before_bytes
+    assert closed_path.stat().st_mtime_ns == closed_mtime_ns

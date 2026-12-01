@@ -21433,6 +21433,9 @@ def _ensure_run_not_live(
     return outcome_path, odoc
 
 
+_EXCLUDE_INCOMPLETE_BY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$")
+
+
 def _resolve_window_pass_mode(resolved_dir: Path, odoc: Mapping[str, Any]) -> str:
     window_pass_mode = str(odoc.get("pass_mode") or "").strip()
     if not window_pass_mode:
@@ -21549,10 +21552,16 @@ def reverify_unverified(out_dir: Path) -> tuple[int, dict[str, Any]]:
 
     seen_keys: set[tuple[str, str]] = set()
     entries: list[dict[str, str]] = []
+    excluded_skipped_keys: set[tuple[str, str]] = set()
 
     def _add_candidate(jid: str, pmode: str, done_file: str, rows_file: str) -> None:
         key = (jid, pmode)
-        if key in excluded_keys or key in seen_keys:
+        if key in excluded_keys:
+            # Nit (#104): an excluded pass's marker/outcome/progress candidate is dropped here, not "verified" -
+            # record it so the report and history say so explicitly instead of silently reporting ok.
+            excluded_skipped_keys.add(key)
+            return
+        if key in seen_keys:
             return
         seen_keys.add(key)
         entries.append({"judge_id": jid, "pass_mode": pmode, "done_file": done_file, "rows_file": rows_file})
@@ -21614,6 +21623,7 @@ def reverify_unverified(out_dir: Path) -> tuple[int, dict[str, Any]]:
 
     verified_labels = [f"{e['judge_id']}:{e['pass_mode']}" for e in verified]
     still_labels = [f"{e['judge_id']}:{e['pass_mode']}" for e in still_unverified]
+    excluded_skipped_labels = sorted(f"{j}:{m}" for j, m in excluded_skipped_keys)
 
     odoc.pop("unverified_passes_malformed", None)
     odoc["unverified_passes"] = still_labels
@@ -21654,6 +21664,7 @@ def reverify_unverified(out_dir: Path) -> tuple[int, dict[str, Any]]:
             "at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "verified": verified_labels,
             "still_unverified": still_labels,
+            "excluded_skipped": excluded_skipped_labels,
         }
     )
     odoc["reverify_unverified_history"] = hist
@@ -21680,6 +21691,9 @@ def reverify_unverified(out_dir: Path) -> tuple[int, dict[str, Any]]:
         "out_dir": str(resolved_dir),
         "verified": verified_labels,
         "still_unverified": still_labels,
+        # Nit (#104): a marker/outcome/progress candidate for an already-excluded pass is dropped here, not
+        # verified; say so explicitly instead of letting an "ok" status read as if every candidate was reverified.
+        "excluded_skipped": excluded_skipped_labels,
     }
     return rc, report
 
@@ -21700,11 +21714,20 @@ def exclude_incomplete(
         )
     jid = str(judge_id or "").strip()
     pmode = str(pass_mode or "").strip()
-    actor = str(by or "").strip() or "operator"
+    actor = str(by or "").strip()
     if jid not in JUDGE_SPECS or pmode not in PASS_MODES:
         raise RefusalError(
             "EXCLUDE_INCOMPLETE_INVALID_ARGS",
             f"Invalid --judge {judge_id!r} or --pass-mode {pass_mode!r}.",
+        )
+    if not _EXCLUDE_INCOMPLETE_BY_RE.fullmatch(actor):
+        raise RefusalError(
+            "EXCLUDE_INCOMPLETE_INVALID_BY",
+            f"--by {by!r} is not a valid seat-name/operator token; it must match "
+            f"{_EXCLUDE_INCOMPLETE_BY_RE.pattern!r} (letters, digits, '.', '_', '-' only, 1-32 characters, "
+            "starting with a letter or digit; no free text, spaces, slashes, or quotes).",
+            hint="Pass a short seat-name/operator token to --by (for example 'seat-rd' or 'reviewer-2'), "
+            "or omit --by to default to 'operator'.",
         )
 
     run_records = _load_run_records_module()
@@ -21756,6 +21779,35 @@ def exclude_incomplete(
             "EXCLUDE_INCOMPLETE_MALFORMED",
             f"Malformed {UNVERIFIED_JUDGE_DONE_FILENAME} in '{resolved_dir}': {exc}.",
         ) from exc
+
+    # B-1 (#104): `binary`, `three_way`, and `three_way_contradicted` share `judge_done/<judge>.json`. A wrong legacy
+    # --pass-mode on `exclude-incomplete` would otherwise move that shared file out from under whichever OTHER legacy
+    # mode actually owns it. Refuse before moving anything if another pass_mode sharing this judge's done filename has
+    # a progress.jsonl record, a `.unverified_judge_done` marker entry, or an outcome.draft.json unverified_passes entry.
+    sharing_modes = [m for m in PASS_MODES if judge_done_filename_for_pass(jid, m) == done_name and m != pmode]
+    if sharing_modes:
+        outcome_unv_labels = {
+            str(x).strip() for x in (odoc.get("unverified_passes") or []) if isinstance(odoc.get("unverified_passes"), list) and isinstance(x, str)
+        }
+        trapped_modes = [
+            om
+            for om in sharing_modes
+            if any((r["judge_id"], r["pass_mode"]) == (jid, om) for r in progress_passes)
+            or any((me["judge_id"], me["pass_mode"]) == (jid, om) for me in marker_entries)
+            or f"{jid}:{om}" in outcome_unv_labels
+        ]
+        if trapped_modes:
+            raise RefusalError(
+                "EXCLUDE_INCOMPLETE_SHARED_DONE_TRAP",
+                f"judge_done/{done_name} is shared by pass_mode(s) {sorted({pmode, *trapped_modes})}; "
+                f"{jid}:{trapped_modes[0]} has a progress.jsonl record, marker entry, or unverified_passes entry, "
+                f"so excluding {jid}:{pmode} would move {trapped_modes[0]}'s judge_done file out from under it. "
+                f"Refusing; re-run with --pass-mode {trapped_modes[0]} if that is the pass you mean to resolve.",
+                hint=(
+                    f"Run 'python scripts/colab/vm_judges.py reverify-unverified {resolved_dir}' first, or re-run "
+                    f"exclude-incomplete with --judge {jid} --pass-mode {trapped_modes[0]} if that is the timed-out pass."
+                ),
+            )
 
     inc_root = resolved_dir / run_records.ROWS_INCOMPLETE_DIRNAME
     candidates = (
@@ -21843,7 +21895,9 @@ def exclude_incomplete(
     except OSError as exc:
         raise RefusalError("EXCLUDE_INCOMPLETE_WRITE_FAILED", f"Failed moving incomplete pass files: {exc}") from exc
 
-    if closed_doc is not None:
+    # Nit (#104): skip the amendment entirely when none of the moved files were ever listed in outputs-closed.json -
+    # otherwise a no-op amendment with an unchanged hash would be appended, implying a closure the file never had.
+    if closed_doc is not None and any(str(k) in moved_rels for k in closed_doc["files"]):
         prior_closed_sha = str(closed_doc.get("outputs_closed_sha256") or "")
         removed_closed_files = sorted(str(k) for k in closed_doc["files"] if str(k) in moved_rels)
         new_files = {
