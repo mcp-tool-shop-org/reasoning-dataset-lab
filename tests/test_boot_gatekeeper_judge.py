@@ -46,6 +46,30 @@ EXC_MSG = "gatekeeper-known-boom 42"
 PLANTED_TOKEN = "hf_PlantedGatekeeperLeak424242"  # under 30 alphanumerics (30+ reads as a real token)
 
 
+def _filled_goldens_doc(prompt_hash_char: str = "a", **extra_provenance: Any) -> dict[str, Any]:
+    """A goldens doc with `card_types.A100.prompts` filled and a real (non-stub) `promoted_provenance`; callers
+    recompute `goldens_body_sha256` after any further mutation (e.g. a stub mark) and write the file themselves.
+    `extra_provenance` overrides/extends the base provenance keys. Shared here and by
+    `tests.test_counted_pin_and_no_capacity`'s `_filled_goldens` / `_stub_marked_goldens` so the assembly rule lives
+    in one place."""
+    doc = json.loads((SCRIPTS_COLAB_DIR / "boot_gatekeeper_goldens.json").read_text(encoding="utf-8"))
+    doc["card_types"]["A100"]["prompts"] = {
+        sp["prompt_id"]: {"output_token_ids_sha256": prompt_hash_char * 64} for sp in doc["synthetic_prompts"]
+    }
+    doc["promoted_provenance"] = {
+        "window_id": "window-lc-real-01",
+        "session_env_sha256": "a" * 64,
+        "session_fingerprint_sha256": "b" * 64,
+        "mode": "lock-check",
+        "lock_check_phase": "anchors",
+        "card_type": "A100",
+        "hash_source": "real_transport",
+        "stub_transport": False,
+        **extra_provenance,
+    }
+    return doc
+
+
 def _write_noisy_python(path: Path, *, lines: int = 100, raise_exc: bool = True, stdout_json: str | None = None) -> Path:
     """An executable standing in for a venv python: prints `lines` lines to stderr (one carries a token), then raises
     `ValueError(EXC_MSG)`, or prints `stdout_json` and exits 0."""
@@ -389,20 +413,7 @@ def test_main_counted_without_goldens_refuses_before_venv_sync(
     assert "gatekeeper" not in receipt
 
     # Filled goldens for the card: the preflight passes and the run reaches the weight step.
-    goldens_doc = json.loads((SCRIPTS_COLAB_DIR / "boot_gatekeeper_goldens.json").read_text(encoding="utf-8"))
-    goldens_doc["card_types"]["A100"]["prompts"] = {
-        sp["prompt_id"]: {"output_token_ids_sha256": "a" * 64} for sp in vm_judges.BOOT_GATEKEEPER_SYNTHETIC_PROMPTS
-    }
-    goldens_doc["promoted_provenance"] = {
-        "window_id": "window-lc-real-01",
-        "session_env_sha256": "a" * 64,
-        "session_fingerprint_sha256": "b" * 64,
-        "mode": "lock-check",
-        "lock_check_phase": "anchors",
-        "card_type": "A100",
-        "hash_source": "real_transport",
-        "stub_transport": False,
-    }
+    goldens_doc = _filled_goldens_doc("a")
     goldens_doc["goldens_body_sha256"] = vm_judges.compute_goldens_body_sha256(goldens_doc)
     goldens = tmp_path / "goldens_filled.json"
     goldens.write_text(json.dumps(goldens_doc), encoding="utf-8")
@@ -584,20 +595,7 @@ def test_plan_boot_gatekeeper_judge_per_mode(tmp_path: Path, monkeypatch: pytest
     p2 = vm_judges.plan_boot_gatekeeper_judge(mode="time-one", judge_order=(GK, "mu-judge"), repo_root=REPO_ROOT)
     assert p2 is not None and p2["download_verify_judge_ids"] == [GK, "mu-judge"] and p2["timed"]
     assert p["gatekeeper"] == "recorded, not compared" and p["card_type"] is None  # no card before open
-    filled_doc = json.loads((SCRIPTS_COLAB_DIR / "boot_gatekeeper_goldens.json").read_text(encoding="utf-8"))
-    filled_doc["card_types"]["A100"]["prompts"] = {
-        sp["prompt_id"]: {"output_token_ids_sha256": "b" * 64} for sp in vm_judges.BOOT_GATEKEEPER_SYNTHETIC_PROMPTS
-    }
-    filled_doc["promoted_provenance"] = {
-        "window_id": "window-lc-real-01",
-        "session_env_sha256": "a" * 64,
-        "session_fingerprint_sha256": "b" * 64,
-        "mode": "lock-check",
-        "lock_check_phase": "anchors",
-        "card_type": "A100",
-        "hash_source": "real_transport",
-        "stub_transport": False,
-    }
+    filled_doc = _filled_goldens_doc("b")
     filled_doc["goldens_body_sha256"] = vm_judges.compute_goldens_body_sha256(filled_doc)
     filled_goldens = tmp_path / "goldens_filled_a100.json"
     filled_goldens.write_text(json.dumps(filled_doc), encoding="utf-8")
