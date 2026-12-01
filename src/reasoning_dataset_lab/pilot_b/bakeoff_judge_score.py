@@ -2402,7 +2402,12 @@ def format_bakeoff_score_markdown(report: Mapping[str, Any]) -> str:
         f"- **Counted set (excluding canary buffer):** triads={counted.get('counted_triads_n', 0)}, items={counted.get('counted_items_n', 0)}, canary_triads_excluded={counted.get('canary_triads_excluded_n', 0)}",
     ]
     if report.get("excluded_incomplete_passes"):
-        excl_str = ", ".join(str(e["pass"]) for e in report["excluded_incomplete_passes"])
+        # Nit (#104): an exclusion entry missing the "pass" key (malformed upstream record) must not raise KeyError
+        # here; fall back to judge_id:pass_mode, or a literal "?" when even those are absent.
+        excl_str = ", ".join(
+            str(e.get("pass") or f"{e.get('judge_id', '?')}:{e.get('pass_mode', '?')}")
+            for e in report["excluded_incomplete_passes"]
+        )
         lines.append(f"- **Excluded incomplete passes:** `{excl_str}`")
     lines.extend([
         "",
