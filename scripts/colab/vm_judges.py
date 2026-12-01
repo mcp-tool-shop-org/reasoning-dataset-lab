@@ -11525,19 +11525,36 @@ def _query_free_disk_bytes(path: Path) -> int:
     return int(usage.free)
 
 
-def compute_required_vm_disk_bytes() -> dict[str, int]:
+def compute_required_vm_disk_bytes(
+    raw_only_judges: str | None = None,
+    raw_plan: str | None = None,
+    *,
+    pass_mode: str | None = None,
+    cli_only_judges: str | None = None,
+) -> dict[str, int]:
     """Compute required free bytes from `EXPECTED_WEIGHTS_TOTAL_BYTES` (matched to receipts), venvs estimate, and 15% margin,
-    plus elephant-1's, vllm-sr/d3's, and Qwen3.6's weights (and venv-elephant / venv-vllm) when the window selects them."""
+    plus elephant-1's, vllm-sr/d3's, and Qwen3.6's weights (and venv-elephant / venv-vllm) when the window selects them.
+
+    An elephant-1-only window (the resolved selection, `resolved_elephant_gate_judges`, is exactly `(elephant-1,)`;
+    #94 follow-ups) does not run the other seven judges, so it is sized from elephant-1's own weights and
+    venv-elephant alone -- the seven-receipt base and its venvs, which those other judges need and it does not, are
+    never added on top."""
+    resolved = resolved_elephant_gate_judges(raw_only_judges, raw_plan, pass_mode=pass_mode, cli_only_judges=cli_only_judges)
+    elephant_only = resolved == (ELEPHANT_JUDGE_ID,)
     qwen_extra = qwen36_window_extra_bytes()
+    elephant_extra = elephant_window_extra_bytes(raw_only_judges, raw_plan, pass_mode=pass_mode, cli_only_judges=cli_only_judges)
+    d3_extra = d3_window_extra_bytes()
+    base_weights = 0 if elephant_only else EXPECTED_WEIGHTS_TOTAL_BYTES
+    base_venvs = 0 if elephant_only else VENVS_ESTIMATED_BYTES
     weights_bytes = (
-        EXPECTED_WEIGHTS_TOTAL_BYTES
-        + elephant_window_extra_bytes()["weights_bytes"]
-        + d3_window_extra_bytes()["weights_bytes"]
+        base_weights
+        + elephant_extra["weights_bytes"]
+        + d3_extra["weights_bytes"]
         + qwen_extra["weights_bytes"]
     )
     venvs_bytes = (
-        VENVS_ESTIMATED_BYTES
-        + elephant_window_extra_bytes()["venv_bytes"]
+        base_venvs
+        + elephant_extra["venv_bytes"]
         + qwen_extra["venv_bytes"]
     )
     subtotal = weights_bytes + venvs_bytes
@@ -11556,14 +11573,20 @@ def compute_required_vm_disk_bytes() -> dict[str, int]:
 def check_vm_disk_preflight(
     content_dir: Path | None = None,
     hf_home: Path | None = None,
+    *,
+    cli_only_judges: str | None = None,
 ) -> dict[str, int]:
-    """Check free space on `/content` and `hf_home`; refuse with `VM_DISK_INSUFFICIENT` if below required."""
+    """Check free space on `/content` and `hf_home`; refuse with `VM_DISK_INSUFFICIENT` if below required.
+
+    `cli_only_judges` is a `--only-judges` CLI value (checked before this at the gate, #94 follow-ups): the disk is
+    sized from it too, not only `RDLAB_ONLY_JUDGES` / `RDLAB_JUDGE_PASS_MODES`, so a CLI-only selection naming
+    elephant-1 is not missed."""
     eff_content = resolve_content_dir(content_dir)
     eff_hf_home = Path(hf_home) if hf_home is not None else eff_content / "hf_home"
     ensure_not_drive_path(eff_content)
     ensure_not_drive_path(eff_hf_home)
 
-    req_info = compute_required_vm_disk_bytes()
+    req_info = compute_required_vm_disk_bytes(cli_only_judges=cli_only_judges)
     required_bytes = req_info["required_bytes"]
     content_free = _query_free_disk_bytes(eff_content)
     hf_free = _query_free_disk_bytes(eff_hf_home)
@@ -17033,9 +17056,13 @@ def run_gate(args: argparse.Namespace) -> int:
             ) from exc
 
         gate_selected_judge_ids()  # the forwarded selection, checked before it sizes the disk (#94)
+        # `--only-judges` (CLI) resolves to RDLAB_ONLY_JUDGES when neither the flag nor the env var is set, and to
+        # the flag's own value otherwise (its argparse default), so a CLI-only selection sizes the disk too (#94
+        # follow-ups), not only the env vars gate_selected_judge_ids just checked.
         disk_report = check_vm_disk_preflight(
             content_dir=content_dir,
             hf_home=hf_home,
+            cli_only_judges=getattr(args, "only_judges", None),
         )
         py_report = find_or_install_vm_python_315(content_dir=content_dir)
         lock_sdists = list_locks_sdists(args.repo_dir)
@@ -21000,12 +21027,73 @@ ELEPHANT_WEIGHTS_BYTES = 18_841_850_853  # total_bytes of scripts/colab/receipts
 ELEPHANT_STEP_TIMEOUT_FLOOR_SECONDS = 60.0
 
 
-def elephant_window_extra_bytes(raw_only_judges: str | None = None) -> dict[str, int]:
-    """The disk the window adds for elephant-1: its weights and venv-elephant, only when RDLAB_ONLY_JUDGES (or
-    RDLAB_JUDGE_PASS_MODES) names elephant-1; nothing otherwise, so every other window keeps its pre-#93 figure."""
-    raw = os.environ.get("RDLAB_ONLY_JUDGES", "") if raw_only_judges is None else raw_only_judges
-    plan = os.environ.get(JUDGE_PASS_MODES_ENV_VAR, "") if raw_only_judges is None else ""
-    named = ELEPHANT_JUDGE_ID in str(raw).split(",") or any(e.split(":")[0] == ELEPHANT_JUDGE_ID for e in plan.split(",") if e)
+def _elephant_selection_tokens(raw: str | None) -> list[str]:
+    """Comma-separated tokens with surrounding whitespace stripped off each one, so a padded value such as
+    `"d3-mini, elephant-1"` (used elsewhere in the codebase for readability, e.g. launch_judges.sh's own
+    normalisation) names the same judges as its unpadded form; empty tokens are dropped (#94 follow-ups)."""
+    if not raw:
+        return []
+    return [t.strip() for t in str(raw).split(",") if t.strip()]
+
+
+def resolved_elephant_gate_judges(
+    raw_only_judges: str | None = None,
+    raw_plan: str | None = None,
+    *,
+    pass_mode: str | None = None,
+    cli_only_judges: str | None = None,
+) -> tuple[str, ...]:
+    """The judges the disk gate resolves a window's selection to, for elephant-1 sizing (#94 follow-ups): the first
+    of these that names any judge --
+
+    - `RDLAB_ONLY_JUDGES` and `RDLAB_JUDGE_PASS_MODES` (each judge:mode entry's judge, tokens stripped) when
+      `raw_only_judges` is None, read from the environment; `raw_plan` overrides the env var the same way, and
+      `cli_only_judges` (a `--only-judges` CLI value with no matching env var) is always added on top of either;
+    - with `raw_only_judges` given explicitly, it (and `raw_plan`, when also given) replace the environment
+      entirely, as before #94 (so an explicit override is not silently joined with a stale env var);
+    - with no judge named at all by any of the above, an active non-binary pass mode (`pass_mode`, or
+      `RDLAB_PASS_MODE` / `--pass-mode` from the environment) is read conservatively as the window's judge
+      selection: every judge that pass mode has a prompt for (`PASS_MODE_JUDGES`), unfiltered -- e.g.
+      `three_way_contradicted`, whose set includes elephant-1, so an unfiltered window naming that pass mode is not
+      missed.
+
+    Empty when nothing above names a judge (the plain default window, as before #93)."""
+    if raw_only_judges is None:
+        raw = os.environ.get("RDLAB_ONLY_JUDGES", "")
+        plan = os.environ.get(JUDGE_PASS_MODES_ENV_VAR, "") if raw_plan is None else str(raw_plan)
+    else:
+        raw = str(raw_only_judges)
+        plan = str(raw_plan) if raw_plan is not None else ""
+    out: list[str] = []
+    for tok in (
+        *_elephant_selection_tokens(raw),
+        *(e.split(":", 1)[0].strip() for e in plan.split(",") if e.strip()),
+        *_elephant_selection_tokens(cli_only_judges),
+    ):
+        if tok and tok not in out:
+            out.append(tok)
+    if out:
+        return tuple(out)
+    eff_pass_mode = str(pass_mode if pass_mode is not None else os.environ.get(PASS_MODE_ENV_VAR, "")).strip()
+    if eff_pass_mode and eff_pass_mode != "binary":
+        return tuple(sorted(PASS_MODE_JUDGES.get(eff_pass_mode, frozenset())))
+    return ()
+
+
+def elephant_window_extra_bytes(
+    raw_only_judges: str | None = None,
+    raw_plan: str | None = None,
+    *,
+    pass_mode: str | None = None,
+    cli_only_judges: str | None = None,
+) -> dict[str, int]:
+    """The disk the window adds for elephant-1: its weights and venv-elephant, only when the window's resolved judge
+    selection (`resolved_elephant_gate_judges`, #94 follow-ups: stripped tokens, an unfiltered three-way pass mode,
+    and a CLI-only selection, not only the raw unstripped environment variables) names it; nothing otherwise, so
+    every other window keeps its pre-#93 figure."""
+    named = ELEPHANT_JUDGE_ID in resolved_elephant_gate_judges(
+        raw_only_judges, raw_plan, pass_mode=pass_mode, cli_only_judges=cli_only_judges
+    )
     return {"weights_bytes": ELEPHANT_WEIGHTS_BYTES if named else 0, "venv_bytes": VENV_ELEPHANT_ESTIMATED_BYTES if named else 0}
 
 
@@ -21027,11 +21115,17 @@ def elephant_venv_name() -> str:
     return ELEPHANT_VENV_NAME if ok else "venv-judge"
 
 
-def _git_head(path: Path, runner: Callable[..., Any]) -> str:
-    res = runner(
-        ["git", "-C", str(path), "rev-parse", "HEAD"], capture_output=True, text=True, env=_elephant_env(),
-        stdin=subprocess.DEVNULL, timeout=elephant_step_timeout_seconds(),
-    )
+def _git_head(path: Path, runner: Callable[..., Any]) -> str | None:
+    """`git rev-parse HEAD` in `path`, bounded by `elephant_step_timeout_seconds()`. A hung call's
+    `subprocess.TimeoutExpired` is caught here (#94 follow-ups), never left for the caller to catch: `None` on
+    timeout, the trimmed HEAD sha otherwise."""
+    try:
+        res = runner(
+            ["git", "-C", str(path), "rev-parse", "HEAD"], capture_output=True, text=True, env=_elephant_env(),
+            stdin=subprocess.DEVNULL, timeout=elephant_step_timeout_seconds(),
+        )
+    except subprocess.TimeoutExpired:
+        return None
     return str(getattr(res, "stdout", "") or "").strip()
 
 
@@ -21119,6 +21213,7 @@ def ensure_elephant_venv(
         "steps": [],
         "serve_patch_applied": False,
         "run_dir": str(Path(run_dir)),
+        "real": bool(real),
     }
     if stub_exercise:
         rec["stub_exercise"] = True
@@ -21209,9 +21304,8 @@ def ensure_elephant_venv(
         if name in ("checkout_onejev", "checkout_decision_index"):
             path = argv[2]
             want = ELEPHANT_ONEJEV_COMMIT if name == "checkout_onejev" else ELEPHANT_DECISION_INDEX_COMMIT
-            try:
-                head = _git_head(Path(path), runner)
-            except subprocess.TimeoutExpired:
+            head = _git_head(Path(path), runner)
+            if head is None:
                 head_timeout = elephant_step_timeout_seconds()
                 rec["install_seconds"] = round(clock() - t_start, 3)
                 rec["serve_patch_applied"] = False
@@ -21231,15 +21325,20 @@ def _apply_elephant_install(passes: list[tuple[str, Any, str, str]], ctx: Mappin
     `failed_to_run` (a `judge_failed` progress line and a metrics entry naming the failure) and return the other
     passes only; under `stub_exercise=True`, raise `RefusalError` so any non-causal-conv1d install failure stops the rung."""
     # Once per window: the run loop calls this for every pipeline pass (each subblock). An install already made for
-    # this (run_dir, stub_exercise, active_install) is reused when ok/cpu_cannot_build and never retried when failed, so
-    # a later subblock neither re-syncs venv-elephant (which would wipe qev and causal-conv1d) nor re-clones into an
-    # existing directory.
+    # this (run_dir, real, stub_exercise, active_install) is reused when ok/cpu_cannot_build and never retried when
+    # failed, so a later subblock neither re-syncs venv-elephant (which would wipe qev and causal-conv1d) nor
+    # re-clones into an existing directory. Keyed on `real` too (#94 follow-ups), not just `run_dir`: with
+    # `stub_exercise=True` both a dry (`real=False`) and a real exercise install otherwise look alike by the other
+    # three checks (both run the same steps minus `verify_causal_conv1d_cuda`, which only `real=True` adds), so a
+    # dry/stub call must not be reused for a later `real=True` call on the same `run_dir`.
     stub_exercise = bool(ctx.get("stub_exercise"))
-    active_install = bool(ctx.get("real")) or stub_exercise
+    real = bool(ctx.get("real"))
+    active_install = real or stub_exercise
     prior = _LAST_ELEPHANT_INSTALL
     if (
         prior is not None
         and prior.get("run_dir") == str(Path(ctx["run_dir"]))
+        and bool(prior.get("real")) == real
         and bool(prior.get("stub_exercise")) == stub_exercise
         and (prior.get("status") != "skipped_not_real_mode") == active_install
     ):
@@ -21262,7 +21361,7 @@ def _apply_elephant_install(passes: list[tuple[str, Any, str, str]], ctx: Mappin
         repo_dir=Path(ctx["repo_dir"]),
         run_dir=Path(ctx["run_dir"]),
         snapshot_dir=snapshot_dir,
-        real=bool(ctx.get("real")),
+        real=real,
         stub_exercise=stub_exercise,
         **{k: ctx[k] for k in ("runner", "which", "clock") if k in ctx},
     )
