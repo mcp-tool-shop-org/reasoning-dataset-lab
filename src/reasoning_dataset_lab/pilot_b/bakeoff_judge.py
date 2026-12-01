@@ -10883,9 +10883,13 @@ def elephant_receipt_serve_patch_sha256(receipts_dir: str | Path) -> str | None:
 def elephant_install_record(path: str | Path | None = None, *, receipts_dir: str | Path | None = None) -> dict[str, Any]:
     """The VM's install record for venv-elephant (`elephant_install.json`, path in RDLAB_ELEPHANT_INSTALL_RECORD), or
     refuse ELEPHANT_RUNTIME_UNVERIFIED: it must say the install finished with OneJev at the pinned commit and the
-    snapshot's serve.patch applied, so the transport only runs the reviewed runtime. With `receipts_dir`, the patch it
-    applied must also be the one in elephant-1's receipt (sha256)."""
+    snapshot's serve.patch applied, so the transport only runs the reviewed runtime. The patch it applied must also
+    be the one in elephant-1's receipt (sha256), checked against `receipts_dir`, or (when that is None, #94
+    follow-ups) the default receipts directory resolved from `RDLAB_RECEIPTS_DIR`; with neither available, this
+    refuses too, rather than silently skipping the receipt check."""
     raw = path if path is not None else os.environ.get(ELEPHANT_INSTALL_RECORD_ENV_VAR)
+    eff_receipts_dir = receipts_dir if receipts_dir is not None else os.environ.get("RDLAB_RECEIPTS_DIR")
+    expected_patch_sha = elephant_receipt_serve_patch_sha256(eff_receipts_dir) if eff_receipts_dir else None
     try:
         doc = json.loads(Path(str(raw)).read_text(encoding="utf-8")) if raw else None
     except (OSError, json.JSONDecodeError):
@@ -10896,12 +10900,15 @@ def elephant_install_record(path: str | Path | None = None, *, receipts_dir: str
         or doc.get("onejev_commit") != ONEJEV_COMMIT
         or doc.get("decision_index_commit") != DECISION_INDEX_COMMIT
         or not doc.get("serve_patch_applied")
-        or (receipts_dir is not None and str(doc.get("serve_patch_sha256") or "").lower() != elephant_receipt_serve_patch_sha256(receipts_dir))
+        or not expected_patch_sha
+        or str(doc.get("serve_patch_sha256") or "").lower() != expected_patch_sha.lower()
     ):
         raise refused_error(
             "ELEPHANT_RUNTIME_UNVERIFIED",
-            f"No install record proving OneJev @ {ONEJEV_COMMIT[:8]} with serve.patch applied ({raw!r}).",
-            "Run elephant-1 only in a window whose VM built venv-elephant (vm_judges.ensure_elephant_venv).",
+            f"No install record proving OneJev @ {ONEJEV_COMMIT[:8]} with serve.patch applied and matching the "
+            f"receipt's serve.patch sha256 ({raw!r}, receipts_dir={eff_receipts_dir!r}).",
+            "Run elephant-1 only in a window whose VM built venv-elephant (vm_judges.ensure_elephant_venv), with "
+            "RDLAB_RECEIPTS_DIR set or receipts_dir passed explicitly.",
         )
     return dict(doc)
 

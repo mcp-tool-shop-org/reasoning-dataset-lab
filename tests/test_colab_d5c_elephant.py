@@ -352,7 +352,10 @@ def _ctx(tmp_path: Path) -> dict[str, Path]:
 
 def test_venv_elephant_install_steps_env_timings_and_record(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv(vm_judges.ELEPHANT_INSTALL_RECORD_ENV_VAR, raising=False)
+    monkeypatch.delenv("RDLAB_RECEIPTS_DIR", raising=False)
     ctx = _ctx(tmp_path)
+    rdir = tmp_path / "receipts"
+    _receipt(rdir, ESPEC.repo_id, ESPEC.revision, {"serve.patch": b"patch\n"})
     runner = _Runner(ctx)
     rec = vm_judges.ensure_elephant_venv(**ctx, real=True, runner=runner, which=lambda _n: "/usr/bin/git", clock=_clock())
     assert rec["status"] == "ok" and rec["serve_patch_applied"] is True
@@ -371,12 +374,24 @@ def test_venv_elephant_install_steps_env_timings_and_record(tmp_path: Path, monk
     assert {k: os.environ[k] for k in vm_judges.ELEPHANT_TELEMETRY_ENV} == vm_judges.ELEPHANT_TELEMETRY_ENV
     assert vm_judges.elephant_venv_name() == "venv-elephant"
     assert vm_judges._judge_pass_modes_record("binary")["elephant_install"]["status"] == "ok"
-    # The transport accepts exactly this record.
-    assert bakeoff_judge.elephant_install_record(ctx["run_dir"] / "elephant_install.json")["status"] == "ok"
+    # The transport accepts exactly this record when the receipt's serve.patch sha256 matches (explicit receipts_dir).
+    assert bakeoff_judge.elephant_install_record(ctx["run_dir"] / "elephant_install.json", receipts_dir=rdir)["status"] == "ok"
     assert vm_judges.ELEPHANT_TELEMETRY_ENV == bakeoff_judge.ELEPHANT_TELEMETRY_ENV
     assert (vm_judges.ELEPHANT_ONEJEV_COMMIT, vm_judges.ELEPHANT_DECISION_INDEX_COMMIT) == (
         bakeoff_judge.ONEJEV_COMMIT, bakeoff_judge.DECISION_INDEX_COMMIT,
     )
+    # #94 follow-ups: receipts_dir=None resolves RDLAB_RECEIPTS_DIR instead of silently skipping the receipt check.
+    monkeypatch.setenv("RDLAB_RECEIPTS_DIR", str(rdir))
+    assert bakeoff_judge.elephant_install_record(ctx["run_dir"] / "elephant_install.json")["status"] == "ok"
+    monkeypatch.delenv("RDLAB_RECEIPTS_DIR")
+    with pytest.raises(RdlabError) as exc_no_dir:  # neither receipts_dir nor RDLAB_RECEIPTS_DIR: refuses cleanly
+        bakeoff_judge.elephant_install_record(ctx["run_dir"] / "elephant_install.json")
+    assert exc_no_dir.value.code == "ELEPHANT_RUNTIME_UNVERIFIED"
+    empty_rdir = tmp_path / "empty_receipts"
+    empty_rdir.mkdir()
+    with pytest.raises(RdlabError) as exc_mismatch:  # a resolved receipts_dir with no matching receipt also refuses
+        bakeoff_judge.elephant_install_record(ctx["run_dir"] / "elephant_install.json", receipts_dir=empty_rdir)
+    assert exc_mismatch.value.code == "ELEPHANT_RUNTIME_UNVERIFIED"
 
 
 @pytest.mark.parametrize(
@@ -777,6 +792,40 @@ def test_a_failed_install_on_subblock_one_is_not_retried(tmp_path: Path, monkeyp
     assert [(r["kind"], r["failure_class"]) for r in lines] == [("judge_failed", "ELEPHANT_INSTALL_FAILED")]
 
 
+def test_a_dry_or_stub_install_does_not_poison_a_later_real_call_on_the_same_run_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#94 follow-ups: `_apply_elephant_install` memoises on `(run_dir, real)`, not `run_dir` alone. With
+    `stub_exercise=True`, a dry (`real=False`) and a real exercise install otherwise look alike by every other memo
+    check (same `run_dir`, same `stub_exercise`, both "active"), but only `real=True` adds the
+    `verify_causal_conv1d_cuda` step; a dry/stub call must never be reused for a later `real=True` call."""
+    monkeypatch.setattr(vm_judges, "_LAST_ELEPHANT_INSTALL", None)
+    hf = tmp_path / "hf"
+    hf_snap = _add_elephant_snapshot(tmp_path / "rec", hf)
+    specs = vm_judges._select_judge_specs((ELEPHANT,))
+    runner_ctx = {"work_dir": tmp_path / "work", "repo_dir": tmp_path / "repo", "run_dir": tmp_path / "run", "snapshot_dir": hf_snap}
+    base_ctx = {
+        "work_dir": tmp_path / "work",
+        "repo_dir": tmp_path / "repo",
+        "run_dir": tmp_path / "run",
+        "hf_home": hf,
+        "progress_path": tmp_path / "progress.jsonl",
+        "metrics": {},
+        "runner": _Runner(runner_ctx),
+        "which": lambda _n: "/usr/bin/git",
+        "clock": _clock(),
+    }
+    vm_judges._judge_passes(specs, CONTRA, elephant={**base_ctx, "real": False, "stub_exercise": True})
+    dry_rec = vm_judges._LAST_ELEPHANT_INSTALL
+    assert dry_rec is not None and dry_rec["status"] == "ok" and dry_rec["real"] is False
+    assert "verify_causal_conv1d_cuda" not in [s["step"] for s in dry_rec["steps"]]
+
+    vm_judges._judge_passes(specs, CONTRA, elephant={**base_ctx, "real": True, "stub_exercise": True})
+    real_rec = vm_judges._LAST_ELEPHANT_INSTALL
+    assert real_rec is not None and real_rec["status"] == "ok" and real_rec["real"] is True
+    assert "verify_causal_conv1d_cuda" in [s["step"] for s in real_rec["steps"]]  # not reused from the dry record
+
+
 def test_a_resumed_run_starts_venv_elephant_and_its_clones_clean(tmp_path: Path) -> None:
     """A1: a resumed run in an existing work_dir never reuses an earlier venv-elephant or clone: they are removed
     before the first install step, and the record says so."""
@@ -869,6 +918,85 @@ def test_the_disk_gate_adds_elephant_only_to_a_window_that_selects_it(monkeypatc
     monkeypatch.setenv(vm_judges.JUDGE_PASS_MODES_ENV_VAR, f"d3-mini:{CONTRA},{ELEPHANT}:{CONTRA}")
     assert vm_judges.compute_required_vm_disk_bytes() == window_b  # a per-judge plan naming elephant-1
     assert vm_judges.elephant_window_extra_bytes("d3-mini,d3-flash") == {"weights_bytes": 0, "venv_bytes": 0}
+
+
+def test_disk_sizing_strips_padded_only_judges_and_plan_tokens(monkeypatch: pytest.MonkeyPatch) -> None:
+    """#94 follow-ups: a padded value such as `"d3-mini, elephant-1"` (used elsewhere in the codebase for
+    readability, e.g. launch_judges.sh's own whitespace normalisation) names elephant-1 just as its unpadded form
+    does, via RDLAB_ONLY_JUDGES or RDLAB_JUDGE_PASS_MODES, not only when passed raw and unstripped."""
+    named = {"weights_bytes": vm_judges.ELEPHANT_WEIGHTS_BYTES, "venv_bytes": vm_judges.VENV_ELEPHANT_ESTIMATED_BYTES}
+    not_named = {"weights_bytes": 0, "venv_bytes": 0}
+    assert vm_judges.elephant_window_extra_bytes("d3-mini, elephant-1") == named
+    assert vm_judges.elephant_window_extra_bytes(" d3-mini , elephant-1 ") == named
+    assert vm_judges.elephant_window_extra_bytes("d3-mini, d3-flash") == not_named
+    assert vm_judges.elephant_window_extra_bytes(None, f"d3-mini:{CONTRA}, {ELEPHANT}:{CONTRA}") == named
+
+    monkeypatch.delenv("RDLAB_ONLY_JUDGES", raising=False)
+    monkeypatch.setenv("RDLAB_ONLY_JUDGES", "d3-mini, elephant-1")
+    assert vm_judges.elephant_window_extra_bytes() == named
+    monkeypatch.delenv("RDLAB_ONLY_JUDGES")
+    monkeypatch.setenv(vm_judges.JUDGE_PASS_MODES_ENV_VAR, f" d3-mini:{CONTRA} , {ELEPHANT}:{CONTRA} ")
+    assert vm_judges.elephant_window_extra_bytes() == named
+
+
+def test_disk_sizing_covers_an_unfiltered_three_way_contradicted_pass_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    """#94 follow-ups: with neither RDLAB_ONLY_JUDGES nor RDLAB_JUDGE_PASS_MODES naming a subset, an active
+    `three_way_contradicted` pass mode (`--pass-mode` / RDLAB_PASS_MODE) is read as its full `PASS_MODE_JUDGES` set,
+    unfiltered -- which includes elephant-1 -- rather than treated as naming no judges at all."""
+    monkeypatch.delenv("RDLAB_ONLY_JUDGES", raising=False)
+    monkeypatch.delenv(vm_judges.JUDGE_PASS_MODES_ENV_VAR, raising=False)
+    monkeypatch.delenv("RDLAB_PASS_MODE", raising=False)
+    named = {"weights_bytes": vm_judges.ELEPHANT_WEIGHTS_BYTES, "venv_bytes": vm_judges.VENV_ELEPHANT_ESTIMATED_BYTES}
+    assert vm_judges.elephant_window_extra_bytes(pass_mode=CONTRA) == named
+    assert vm_judges.resolved_elephant_gate_judges(pass_mode=CONTRA) == tuple(sorted(vm_judges.PASS_MODE_JUDGES[CONTRA]))
+    assert ELEPHANT in vm_judges.resolved_elephant_gate_judges(pass_mode=CONTRA)
+    monkeypatch.setenv("RDLAB_PASS_MODE", CONTRA)
+    assert vm_judges.elephant_window_extra_bytes() == named  # read from the environment too, not only the argument
+    # A binary (or unset) pass mode names nothing by itself: the pre-#93 figure stays unaffected.
+    monkeypatch.setenv("RDLAB_PASS_MODE", "binary")
+    assert vm_judges.elephant_window_extra_bytes() == {"weights_bytes": 0, "venv_bytes": 0}
+    # Narrowed by RDLAB_ONLY_JUDGES, the pass mode fallback never applies (an explicit, non-elephant selection wins).
+    monkeypatch.setenv("RDLAB_ONLY_JUDGES", "d3-mini")
+    monkeypatch.setenv("RDLAB_PASS_MODE", CONTRA)
+    assert vm_judges.elephant_window_extra_bytes() == {"weights_bytes": 0, "venv_bytes": 0}
+
+
+def test_disk_sizing_covers_a_cli_only_judge_selection(monkeypatch: pytest.MonkeyPatch) -> None:
+    """#94 follow-ups: a `--only-judges` CLI value naming elephant-1, with no matching RDLAB_ONLY_JUDGES /
+    RDLAB_JUDGE_PASS_MODES env var, still sizes the disk for it (`check_vm_disk_preflight`'s `cli_only_judges`)."""
+    monkeypatch.delenv("RDLAB_ONLY_JUDGES", raising=False)
+    monkeypatch.delenv(vm_judges.JUDGE_PASS_MODES_ENV_VAR, raising=False)
+    monkeypatch.delenv("RDLAB_PASS_MODE", raising=False)
+    named = {"weights_bytes": vm_judges.ELEPHANT_WEIGHTS_BYTES, "venv_bytes": vm_judges.VENV_ELEPHANT_ESTIMATED_BYTES}
+    assert vm_judges.elephant_window_extra_bytes(cli_only_judges=ELEPHANT) == named
+    assert vm_judges.elephant_window_extra_bytes(cli_only_judges="d3-mini, elephant-1") == named  # padded too
+    assert vm_judges.elephant_window_extra_bytes(cli_only_judges="d3-mini") == {"weights_bytes": 0, "venv_bytes": 0}
+    cli_only = vm_judges.compute_required_vm_disk_bytes(cli_only_judges=ELEPHANT)
+    assert cli_only["weights_total_bytes"] == vm_judges.ELEPHANT_WEIGHTS_BYTES  # elephant-1-only: no base on top
+    assert vm_judges.resolved_elephant_gate_judges(cli_only_judges=ELEPHANT) == (ELEPHANT,)
+    with_d3_cli = vm_judges.compute_required_vm_disk_bytes(cli_only_judges=f"d3-mini,{ELEPHANT}")
+    assert with_d3_cli["weights_total_bytes"] == vm_judges.EXPECTED_WEIGHTS_TOTAL_BYTES + vm_judges.ELEPHANT_WEIGHTS_BYTES
+
+
+def test_an_elephant_only_window_does_not_double_count_the_other_seven_judges(monkeypatch: pytest.MonkeyPatch) -> None:
+    """#94 follow-ups: a window whose resolved selection is exactly `(elephant-1,)` needs none of the seven other
+    judges' receipts or venvs (they do not run), so it is sized from elephant-1's own weights and venv-elephant
+    alone, well below the (conservative, #93) figure of adding them on top of the seven-receipt base."""
+    monkeypatch.delenv(vm_judges.JUDGE_PASS_MODES_ENV_VAR, raising=False)
+    monkeypatch.setenv("RDLAB_ONLY_JUDGES", ELEPHANT)
+    elephant_only = vm_judges.compute_required_vm_disk_bytes()
+    assert elephant_only == {
+        "weights_total_bytes": vm_judges.ELEPHANT_WEIGHTS_BYTES,
+        "venvs_estimated_bytes": vm_judges.VENV_ELEPHANT_ESTIMATED_BYTES,
+        "subtotal_bytes": 25_474_376_455,
+        "required_bytes": 29_295_532_924,
+    }
+    assert elephant_only["required_bytes"] < 123_044_340_687  # #93's figure for naming elephant-1 alongside others
+    assert vm_judges.resolved_elephant_gate_judges() == (ELEPHANT,)
+    # Naming elephant-1 alongside even one other judge is not "elephant-1-only": the seven-receipt base is back.
+    monkeypatch.setenv("RDLAB_ONLY_JUDGES", f"d3-mini,{ELEPHANT}")
+    with_another = vm_judges.compute_required_vm_disk_bytes()
+    assert with_another["weights_total_bytes"] == vm_judges.EXPECTED_WEIGHTS_TOTAL_BYTES + vm_judges.ELEPHANT_WEIGHTS_BYTES
 
 
 def test_the_fixture_notices_carry_the_mit_and_qwen_attribution() -> None:
