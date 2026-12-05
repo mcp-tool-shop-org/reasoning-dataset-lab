@@ -444,12 +444,14 @@ def _handle_tool_call(
                 except ValueError:
                     pass
             deadline_dt = now_dt + datetime.timedelta(hours=max_hours)
-            deadline_epoch = int(round(deadline_dt.timestamp()))
-            state["deadline"] = deadline_dt.strftime("%Y-%m-%d %H:%M UTC")
+            # Floor (not round) and format BOTH strings from the floored epoch so
+            # sub-second values in [XX:XX:59.5, XX:XX:60.0) never round `deadline_unix`
+            # into minute M+1 while `strftime` truncates `deadline` to minute M (+60s drift).
+            deadline_epoch = int(deadline_dt.timestamp())
+            deadline_utc = datetime.datetime.fromtimestamp(deadline_epoch, datetime.timezone.utc)
+            state["deadline"] = deadline_utc.strftime("%Y-%m-%d %H:%M UTC")
             state["deadline_unix"] = deadline_epoch
-            state["deadline_iso"] = datetime.datetime.fromtimestamp(
-                deadline_epoch, datetime.timezone.utc
-            ).strftime("%Y-%m-%dT%H:%M:%SZ")
+            state["deadline_iso"] = deadline_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
         state["plan"] = dict(arguments)
         state["plan_state"] = "planned"
         _save_json(state_path, state)
