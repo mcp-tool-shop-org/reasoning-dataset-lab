@@ -289,7 +289,7 @@
           "path": "pyproject.toml"
         },
         {
-          "hash": "5138e6df6530965ab8a3d42d805ee705f49dc0897ab5ce2c4083949a07eb7a28",
+          "hash": "220be067cf281950c5480f142f2a0e5aa00dc4da0216fd9a3958175f1589f235",
           "path": "uv.lock"
         }
       ],
@@ -28559,7 +28559,7 @@
   ],
   "engine": "1.28.0",
   "generatedFrom": {
-    "commit": "f2be1a97339cab68997ab66961a34272a0ac8614",
+    "commit": "ca440ecd244e672554451775f5550dc5a36e6c6f",
     "tracked": 230
   },
   "landings": [
