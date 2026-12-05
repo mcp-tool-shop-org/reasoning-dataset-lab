@@ -99,7 +99,7 @@
       "confidence": "full",
       "highWater": null,
       "name": "scripts",
-      "qualifyingSourceCommits": 80,
+      "qualifyingSourceCommits": 77,
       "rebaseline": null
     },
     {
@@ -135,7 +135,7 @@
       "confidence": "full",
       "highWater": null,
       "name": "src",
-      "qualifyingSourceCommits": 98,
+      "qualifyingSourceCommits": 101,
       "rebaseline": null
     },
     {
@@ -149,12 +149,12 @@
         "importsAndCoChanges": [],
         "importsOnly": []
       },
-      "cohesion": 0.085644,
+      "cohesion": 0.095075,
       "cohesionDropped": false,
       "confidence": "full",
       "highWater": null,
       "name": "tests",
-      "qualifyingSourceCommits": 142,
+      "qualifyingSourceCommits": 141,
       "rebaseline": null
     }
   ],
@@ -202,8 +202,8 @@
         "path": ".python-version"
       },
       {
-        "commits": 88,
-        "lines": 758,
+        "commits": 87,
+        "lines": 761,
         "path": "CHANGELOG.md"
       },
       {
@@ -267,8 +267,8 @@
         "path": "SHIP_GATE.md"
       },
       {
-        "commits": 71,
-        "lines": 1217,
+        "commits": 68,
+        "lines": 1141,
         "path": "atlas/README.md"
       },
       {
@@ -277,18 +277,18 @@
         "path": "atlas/boundaries.yaml"
       },
       {
-        "commits": 71,
-        "lines": 3837,
+        "commits": 68,
+        "lines": 3629,
         "path": "atlas/page.json"
       },
       {
-        "commits": 71,
-        "lines": 11252,
+        "commits": 68,
+        "lines": 11028,
         "path": "atlas/statistics.json"
       },
       {
-        "commits": 71,
-        "lines": 163717,
+        "commits": 68,
+        "lines": 111141,
         "path": "atlas/structure.json"
       },
       {
@@ -437,8 +437,8 @@
         "path": "examples/t10-pilot-a.map.yaml"
       },
       {
-        "commits": 16,
-        "lines": 125,
+        "commits": 17,
+        "lines": 127,
         "path": "pyproject.toml"
       },
       {
@@ -447,8 +447,8 @@
         "path": "scripts/check-audit-allowlist.mjs"
       },
       {
-        "commits": 40,
-        "lines": 424,
+        "commits": 37,
+        "lines": 369,
         "path": "scripts/colab/README.md"
       },
       {
@@ -512,7 +512,7 @@
         "path": "scripts/colab/merge_shards.py"
       },
       {
-        "commits": 4,
+        "commits": 3,
         "lines": 3263,
         "path": "scripts/colab/offrig_host.py"
       },
@@ -582,23 +582,18 @@
         "path": "scripts/colab/runpod_image_rung.sh"
       },
       {
-        "commits": 2,
-        "lines": 2092,
+        "commits": 1,
+        "lines": 1890,
         "path": "scripts/colab/runpod_pod_sequence.py"
       },
       {
         "commits": 2,
-        "lines": 1060,
-        "path": "scripts/colab/runpod_pod_sequence.sh"
-      },
-      {
-        "commits": 5,
-        "lines": 2021,
+        "lines": 1921,
         "path": "scripts/colab/runpod_pod_windows.py"
       },
       {
-        "commits": 76,
-        "lines": 29031,
+        "commits": 77,
+        "lines": 29334,
         "path": "scripts/colab/vm_judges.py"
       },
       {
@@ -692,8 +687,8 @@
         "path": "site/tsconfig.json"
       },
       {
-        "commits": 9,
-        "lines": 23,
+        "commits": 10,
+        "lines": 25,
         "path": "src/reasoning_dataset_lab/__init__.py"
       },
       {
@@ -742,13 +737,13 @@
         "path": "src/reasoning_dataset_lab/pilot_b/anchored_two_hop.py"
       },
       {
-        "commits": 47,
-        "lines": 17327,
+        "commits": 48,
+        "lines": 17761,
         "path": "src/reasoning_dataset_lab/pilot_b/bakeoff_judge.py"
       },
       {
-        "commits": 23,
-        "lines": 3903,
+        "commits": 24,
+        "lines": 3910,
         "path": "src/reasoning_dataset_lab/pilot_b/bakeoff_judge_score.py"
       },
       {
@@ -902,8 +897,8 @@
         "path": "tests/fixtures/bakeoff_score_both_passes.sealed.golden.jsonl"
       },
       {
-        "commits": 2,
-        "lines": 208,
+        "commits": 3,
+        "lines": 213,
         "path": "tests/fixtures/colab-cli-contract.json"
       },
       {
@@ -932,8 +927,8 @@
         "path": "tests/fixtures/fake_colab.py"
       },
       {
-        "commits": 5,
-        "lines": 1140,
+        "commits": 3,
+        "lines": 1092,
         "path": "tests/fixtures/fake_offrig_mcp.py"
       },
       {
@@ -1077,8 +1072,8 @@
         "path": "tests/test_bakeoff_prereg_build.py"
       },
       {
-        "commits": 4,
-        "lines": 1757,
+        "commits": 5,
+        "lines": 1811,
         "path": "tests/test_boot_gatekeeper_judge.py"
       },
       {
@@ -1102,8 +1097,8 @@
         "path": "tests/test_colab_d5c_d3_27b.py"
       },
       {
-        "commits": 14,
-        "lines": 2621,
+        "commits": 15,
+        "lines": 2753,
         "path": "tests/test_colab_d5c_elephant.py"
       },
       {
@@ -1112,8 +1107,8 @@
         "path": "tests/test_colab_d5c_schedules_arm.py"
       },
       {
-        "commits": 20,
-        "lines": 6555,
+        "commits": 21,
+        "lines": 7093,
         "path": "tests/test_colab_d5c_six_arm.py"
       },
       {
@@ -1122,8 +1117,8 @@
         "path": "tests/test_colab_judge_launcher.py"
       },
       {
-        "commits": 11,
-        "lines": 6401,
+        "commits": 12,
+        "lines": 6972,
         "path": "tests/test_colab_judge_qwen36.py"
       },
       {
@@ -1167,8 +1162,8 @@
         "path": "tests/test_config.py"
       },
       {
-        "commits": 8,
-        "lines": 2705,
+        "commits": 9,
+        "lines": 2739,
         "path": "tests/test_counted_pin_and_no_capacity.py"
       },
       {
@@ -1272,18 +1267,18 @@
         "path": "tests/test_python_support.py"
       },
       {
-        "commits": 2,
-        "lines": 2637,
+        "commits": 4,
+        "lines": 2817,
         "path": "tests/test_qwen36_arms_one_job.py"
       },
       {
-        "commits": 5,
-        "lines": 893,
+        "commits": 6,
+        "lines": 934,
         "path": "tests/test_qwen36_engine_pins.py"
       },
       {
-        "commits": 2,
-        "lines": 2261,
+        "commits": 3,
+        "lines": 2269,
         "path": "tests/test_qwen36_non_thinking_arms.py"
       },
       {
@@ -1307,8 +1302,8 @@
         "path": "tests/test_runpod_judge_host.py"
       },
       {
-        "commits": 6,
-        "lines": 2260,
+        "commits": 2,
+        "lines": 3113,
         "path": "tests/test_runpod_pod_windows.py"
       },
       {
@@ -1337,8 +1332,8 @@
         "path": "tests/tools/compute_null_perm_pins.py"
       },
       {
-        "commits": 15,
-        "lines": 1559,
+        "commits": 16,
+        "lines": 1561,
         "path": "uv.lock"
       }
     ]
@@ -1347,9 +1342,17 @@
     "level": "low",
     "reason": "fewer than 25 source files reach 10 revisions in the window"
   },
-  "generatedAt": "2026-11-27T15:29:29.442Z",
+  "generatedAt": "2026-12-05T18:21:27.188Z",
   "generatedFrom": {
-    "commit": "82c77599bd2e57bbc3071534095de37a5f2413fe"
+    "commit": "f2be1a97339cab68997ab66961a34272a0ac8614"
+  },
+  "packageImports": {
+    "filesWithLeftOutImports": 0,
+    "importSitesNotPackageNames": 0,
+    "importSitesPackageInternal": 0,
+    "importSitesResolvedInRepository": 0,
+    "namesLeftOut": {},
+    "namesLeftOutOmitted": 0
   },
   "pairs": [
     {
@@ -1404,9 +1407,9 @@
     {
       "a": "README.es.md",
       "b": "src/reasoning_dataset_lab/__init__.py",
-      "either": 9,
+      "either": 10,
       "shared": 5,
-      "strength": 0.555556
+      "strength": 0.5
     },
     {
       "a": "README.fr.md",
@@ -1453,9 +1456,9 @@
     {
       "a": "README.fr.md",
       "b": "src/reasoning_dataset_lab/__init__.py",
-      "either": 9,
+      "either": 10,
       "shared": 5,
-      "strength": 0.555556
+      "strength": 0.5
     },
     {
       "a": "README.hi.md",
@@ -1495,9 +1498,9 @@
     {
       "a": "README.hi.md",
       "b": "src/reasoning_dataset_lab/__init__.py",
-      "either": 9,
+      "either": 10,
       "shared": 5,
-      "strength": 0.555556
+      "strength": 0.5
     },
     {
       "a": "README.it.md",
@@ -1530,9 +1533,9 @@
     {
       "a": "README.it.md",
       "b": "src/reasoning_dataset_lab/__init__.py",
-      "either": 9,
+      "either": 10,
       "shared": 5,
-      "strength": 0.555556
+      "strength": 0.5
     },
     {
       "a": "README.ja.md",
@@ -1558,15 +1561,8 @@
     {
       "a": "README.ja.md",
       "b": "src/reasoning_dataset_lab/__init__.py",
-      "either": 9,
+      "either": 10,
       "shared": 5,
-      "strength": 0.555556
-    },
-    {
-      "a": "README.md",
-      "b": "src/reasoning_dataset_lab/__init__.py",
-      "either": 16,
-      "shared": 8,
       "strength": 0.5
     },
     {
@@ -1586,9 +1582,9 @@
     {
       "a": "README.pt-BR.md",
       "b": "src/reasoning_dataset_lab/__init__.py",
-      "either": 9,
+      "either": 10,
       "shared": 5,
-      "strength": 0.555556
+      "strength": 0.5
     },
     {
       "a": "README.zh.md",
@@ -1600,72 +1596,72 @@
     {
       "a": "README.zh.md",
       "b": "src/reasoning_dataset_lab/__init__.py",
-      "either": 9,
+      "either": 10,
       "shared": 5,
-      "strength": 0.555556
+      "strength": 0.5
     },
     {
       "a": "atlas/README.md",
       "b": "atlas/page.json",
-      "either": 67,
-      "shared": 67,
+      "either": 64,
+      "shared": 64,
       "strength": 1
     },
     {
       "a": "atlas/README.md",
       "b": "atlas/statistics.json",
-      "either": 67,
-      "shared": 67,
+      "either": 64,
+      "shared": 64,
       "strength": 1
     },
     {
       "a": "atlas/README.md",
       "b": "atlas/structure.json",
-      "either": 67,
-      "shared": 67,
+      "either": 64,
+      "shared": 64,
       "strength": 1
     },
     {
       "a": "atlas/page.json",
       "b": "atlas/statistics.json",
-      "either": 67,
-      "shared": 67,
+      "either": 64,
+      "shared": 64,
       "strength": 1
     },
     {
       "a": "atlas/page.json",
       "b": "atlas/structure.json",
-      "either": 67,
-      "shared": 67,
+      "either": 64,
+      "shared": 64,
       "strength": 1
     },
     {
       "a": "atlas/statistics.json",
       "b": "atlas/structure.json",
-      "either": 67,
-      "shared": 67,
+      "either": 64,
+      "shared": 64,
       "strength": 1
     },
     {
       "a": "docs/judge-runtime.md",
       "b": "tests/test_colab_judge_qwen36.py",
-      "either": 14,
+      "either": 15,
       "shared": 8,
-      "strength": 0.571429
+      "strength": 0.533333
     },
     {
       "a": "pyproject.toml",
       "b": "src/reasoning_dataset_lab/__init__.py",
-      "either": 16,
-      "shared": 9,
-      "strength": 0.5625
+      "either": 17,
+      "shared": 10,
+      "strength": 0.588235
     },
     {
       "a": "pyproject.toml",
       "b": "uv.lock",
-      "either": 16,
+      "either": 18,
       "shared": 15,
-      "strength": 0.9375
+      "strength": 0.833333
     },
     {
       "a": "scripts/colab/REAL_SERVICE_ASSUMPTIONS.md",
@@ -1677,9 +1673,9 @@
     {
       "a": "scripts/colab/REAL_SERVICE_ASSUMPTIONS.md",
       "b": "scripts/colab/vm_judges.py",
-      "either": 74,
+      "either": 75,
       "shared": 53,
-      "strength": 0.716216
+      "strength": 0.706667
     },
     {
       "a": "scripts/colab/REAL_SERVICE_ASSUMPTIONS.md",
@@ -1691,9 +1687,9 @@
     {
       "a": "scripts/colab/launch_judges.sh",
       "b": "scripts/colab/vm_judges.py",
-      "either": 73,
+      "either": 74,
       "shared": 59,
-      "strength": 0.808219
+      "strength": 0.797297
     },
     {
       "a": "scripts/colab/launch_judges.sh",
@@ -1703,32 +1699,25 @@
       "strength": 0.614286
     },
     {
-      "a": "scripts/colab/runpod_pod_windows.py",
-      "b": "tests/test_runpod_pod_windows.py",
-      "either": 7,
-      "shared": 4,
-      "strength": 0.571429
-    },
-    {
       "a": "scripts/colab/vm_judges.py",
       "b": "tests/test_colab_judge_launcher.py",
-      "either": 76,
+      "either": 77,
       "shared": 45,
-      "strength": 0.592105
+      "strength": 0.584416
     },
     {
       "a": "site/src/content/docs/handbook/index.md",
       "b": "src/reasoning_dataset_lab/__init__.py",
-      "either": 9,
+      "either": 10,
       "shared": 5,
-      "strength": 0.555556
+      "strength": 0.5
     },
     {
       "a": "src/reasoning_dataset_lab/__init__.py",
       "b": "uv.lock",
-      "either": 15,
+      "either": 17,
       "shared": 9,
-      "strength": 0.6
+      "strength": 0.529412
     },
     {
       "a": "src/reasoning_dataset_lab/pilot_b/fact_tables.py",
@@ -1787,10 +1776,10 @@
       "strength": 1
     },
     {
-      "a": "tests/test_colab_d5c_elephant.py",
-      "b": "tests/test_colab_d5c_six_arm.py",
-      "either": 16,
-      "shared": 8,
+      "a": "tests/test_colab_judge_qwen36.py",
+      "b": "tests/test_qwen36_engine_pins.py",
+      "either": 12,
+      "shared": 6,
       "strength": 0.5
     }
   ],
@@ -1804,16 +1793,16 @@
     "floor": "fallen",
     "floorHeld": false,
     "floorTrigger": "revision-depth",
-    "headDate": "2026-11-27T10:03:19-05:00",
+    "headDate": "2026-12-05T13:02:47-05:00",
     "inScopeFiles": 235,
     "pinnedStart": null,
     "priorFloor": "fallen",
-    "qualifyingCommits": 161,
+    "qualifyingCommits": 160,
     "qualifyingMinimum": 30,
     "revisions": 5,
     "shared": 10,
     "sharedFloorUsed": 3,
-    "since": "2026-05-31T15:03:19.000Z",
+    "since": "2026-06-08T18:02:47.000Z",
     "sourceExtensions": [
       ".js",
       ".mjs",
@@ -1829,7 +1818,7 @@
     ],
     "sourceFileReach": 20,
     "sourceFileRise": 25,
-    "sourceFilesReachingStrongFloor": 16,
+    "sourceFilesReachingStrongFloor": 18,
     "strength": 0.5,
     "windowDays": 180
   },

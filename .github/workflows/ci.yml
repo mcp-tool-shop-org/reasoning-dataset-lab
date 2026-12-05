@@ -68,7 +68,7 @@ jobs:
           node-version: "22"
 
       - name: Atlas check
-        run: npx --yes @dogfood-lab/atlas@1.26.0 check
+        run: npx --yes @dogfood-lab/atlas@1.28.0 check
 
       # Reviewed, time-boxed exceptions live in .github/audit-allowlist.json and are enforced by
       # scripts/check-audit-allowlist.mjs (ported from brand). Any high/critical advisory not listed there, listed

@@ -34,21 +34,23 @@
   "changes": {
     "fileCounts": {
       "added": 0,
-      "changed": 3,
+      "assigned": 0,
+      "changed": 22,
       "moved": 0,
-      "parts": 2,
-      "removed": 0
+      "parts": 5,
+      "removed": 0,
+      "unassigned": 0
     },
     "items": [
       {
         "kind": "counts",
-        "sentence": "Nothing structural changed since 2026-11-27; 3 files changed content.",
+        "sentence": "Nothing structural changed since 2026-11-27; 22 files changed content.",
         "subjects": []
       }
     ],
     "since": {
-      "commit": "11c00fdae37895c9e5951a62685f2a8c42df6d03",
-      "generatedAt": "2026-11-27T14:40:21.718Z"
+      "commit": "82c77599bd2e57bbc3071534095de37a5f2413fe",
+      "generatedAt": "2026-11-27T15:29:29.442Z"
     },
     "unchanged": true
   },
@@ -101,7 +103,7 @@
     {
       "a": "scripts/colab/vm_judges.py",
       "b": "tests/test_colab_judge_launcher.py",
-      "either": 76,
+      "either": 77,
       "partLabels": [
         "scripts",
         "tests"
@@ -130,12 +132,12 @@
     }
   ],
   "changesTogetherNote": [
-    "2 files changed together with their own tests, as expected.",
+    "1 file changed together with its own test, as expected.",
     "Confidence is low: fewer than 25 source files reach 10 revisions in the window.",
-    "Window: 180 days; a pair counts from 3 shared commits, since 16 source files reach 10 revisions; the floor rises to 10 when 25 do."
+    "Window: 180 days; a pair counts from 3 shared commits, since 18 source files reach 10 revisions; the floor rises to 10 when 25 do."
   ],
-  "changesTogetherWithTests": 2,
-  "commit": "82c77599bd2e57bbc3071534095de37a5f2413fe",
+  "changesTogetherWithTests": 1,
+  "commit": "f2be1a97339cab68997ab66961a34272a0ac8614",
   "defaultBranch": "main",
   "derived": "9 parts, mostly Python (113 files), shell (4), CSS (2), JavaScript (2), TypeScript (2) and Astro (1). Work enters through 4 doors; the busiest is ci, which reaches 3 parts. It publishes to PyPI. It deploys a site to GitHub Pages. People run rdlab.",
   "doors": [
@@ -284,7 +286,7 @@
       "to": "src"
     }
   ],
-  "engine": "1.26.0",
+  "engine": "1.28.0",
   "generated": [
     {
       "block": true,
@@ -294,13 +296,13 @@
       ]
     }
   ],
-  "generatedAt": "2026-11-27T15:29:29.442Z",
+  "generatedAt": "2026-12-05T18:21:27.188Z",
   "limits": [
     "8 import sites name a declared dependency that shares its name with a local module (role_set); they are read as the dependency, which is not in this repository.",
     "20 imports could not be resolved: `scripts/colab/vm_judges.py` imports a path built at run time; `scripts/colab/vm_judges.py` imports `device`, which is no module on its import path and no declared dependency, twice; `tests/test_bakeoff_judge_d3_transport.py` imports a path built at run time; and 16 more.",
     "14 writes and 43 reads use paths built at run time and are not named here.",
     "1 write goes to places this repository does not track, so it is not listed as generated.",
-    "142 writes and 276 reads go to a path their caller passes, not to this repository.",
+    "143 writes and 276 reads go to a path their caller passes, not to this repository.",
     "12 reads go to the directory the command is run in, not to this repository.",
     "1 read goes to the directory the command is run in (memory.kmem.usage_in_bytes) or a path its caller passes, not to this repository.",
     "1 read goes to the home directory (.config/, AppData/ and Library/) or a path its caller passes, not to this repository.",
