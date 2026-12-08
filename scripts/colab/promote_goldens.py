@@ -32,10 +32,13 @@ if str(_THIS_DIR) not in sys.path:
 from vm_judges import (  # noqa: E402
     ALLOWED_LOCK_CHECK_PROVENANCE_MODES,
     PROMOTABLE_LOCK_CHECK_PHASES,
+    STUB_WINDOW_IDS,  # noqa: F401
+    STUB_WINDOW_ID_TOKENS,  # noqa: F401
     RefusalError,
     boot_gatekeeper_goldens_stub_marks,
     compute_filled_goldens_body_sha256,
     compute_goldens_body_sha256,
+    is_stub_window_id,  # noqa: F401
 )
 
 EXPECTED_SCHEMA_VERSION = "1.0"

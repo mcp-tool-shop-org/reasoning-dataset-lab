@@ -1,6 +1,6 @@
 # reasoning-dataset-lab: how it works
 
-Mapped at 2026-12-08 from commit 96c0fc9 by Atlas 1.28.0.
+Mapped at 2026-12-08 from commit 13657f5 by Atlas 1.28.0.
 
 ## What this is
 
@@ -8,17 +8,9 @@ reasoning-dataset-lab plans a dataset as a pre-registered map, builds items whos
 
 10 parts, mostly Python (116 files), shell (4), CSS (2), JavaScript (2), TypeScript (2) and Astro (1). Work enters through 5 doors; the busiest is ci, which reaches 4 parts. It publishes to PyPI. It deploys a site to GitHub Pages. People run rdlab.
 
-## What changed since 2026-12-05 (f2be1a9)
+## What changed since 2026-12-08 (96c0fc9)
 
-- fuzz now imports src.
-- tests now imports fuzz.
-- ci's push trigger now also names `fuzz/**`.
-- Release now also starts when a tag matching `v*` is pushed.
-- Release no longer starts when a release is published.
-- And 1 more change to a door.
-- tests/fixtures/ is now also read by pyproject.toml.
-- fuzz is a new part, drawn from `fuzz/**`.
-- 6 files added and 43 changed content, across 6 parts.
+Nothing structural changed since 2026-12-08; 3 files changed content.
 
 ## What comes in
 

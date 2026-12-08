@@ -191,18 +191,23 @@
         "path": ".github/audit-allowlist.json"
       },
       {
-        "commits": 12,
-        "lines": 186,
+        "commits": 1,
+        "lines": 19,
+        "path": ".github/dependabot.yml"
+      },
+      {
+        "commits": 13,
+        "lines": 206,
         "path": ".github/workflows/ci.yml"
       },
       {
-        "commits": 2,
-        "lines": 57,
+        "commits": 3,
+        "lines": 61,
         "path": ".github/workflows/pages.yml"
       },
       {
-        "commits": 1,
-        "lines": 101,
+        "commits": 2,
+        "lines": 223,
         "path": ".github/workflows/release.yml"
       },
       {
@@ -229,6 +234,11 @@
         "commits": 87,
         "lines": 761,
         "path": "CHANGELOG.md"
+      },
+      {
+        "commits": 1,
+        "lines": 91,
+        "path": "CONTRIBUTING.md"
       },
       {
         "commits": 1,
@@ -261,8 +271,8 @@
         "path": "README.ja.md"
       },
       {
-        "commits": 15,
-        "lines": 366,
+        "commits": 16,
+        "lines": 367,
         "path": "README.md"
       },
       {
@@ -291,28 +301,28 @@
         "path": "SHIP_GATE.md"
       },
       {
-        "commits": 69,
-        "lines": 1157,
+        "commits": 70,
+        "lines": 1197,
         "path": "atlas/README.md"
       },
       {
-        "commits": 3,
-        "lines": 40,
+        "commits": 4,
+        "lines": 44,
         "path": "atlas/boundaries.yaml"
       },
       {
-        "commits": 69,
-        "lines": 3659,
+        "commits": 70,
+        "lines": 3804,
         "path": "atlas/page.json"
       },
       {
-        "commits": 69,
-        "lines": 11267,
+        "commits": 70,
+        "lines": 11371,
         "path": "atlas/statistics.json"
       },
       {
-        "commits": 70,
-        "lines": 114232,
+        "commits": 71,
+        "lines": 120035,
         "path": "atlas/structure.json"
       },
       {
@@ -461,8 +471,18 @@
         "path": "examples/t10-pilot-a.map.yaml"
       },
       {
-        "commits": 17,
-        "lines": 127,
+        "commits": 1,
+        "lines": 1,
+        "path": "fuzz/__init__.py"
+      },
+      {
+        "commits": 1,
+        "lines": 240,
+        "path": "fuzz/fuzz_reasoning_dataset_lab.py"
+      },
+      {
+        "commits": 18,
+        "lines": 134,
         "path": "pyproject.toml"
       },
       {
@@ -531,8 +551,8 @@
         "path": "scripts/colab/merge_config.json"
       },
       {
-        "commits": 18,
-        "lines": 2918,
+        "commits": 19,
+        "lines": 2928,
         "path": "scripts/colab/merge_shards.py"
       },
       {
@@ -541,8 +561,8 @@
         "path": "scripts/colab/offrig_host.py"
       },
       {
-        "commits": 5,
-        "lines": 1206,
+        "commits": 6,
+        "lines": 1210,
         "path": "scripts/colab/promote_goldens.py"
       },
       {
@@ -616,8 +636,8 @@
         "path": "scripts/colab/runpod_pod_windows.py"
       },
       {
-        "commits": 77,
-        "lines": 29334,
+        "commits": 78,
+        "lines": 29356,
         "path": "scripts/colab/vm_judges.py"
       },
       {
@@ -716,13 +736,13 @@
         "path": "src/reasoning_dataset_lab/__init__.py"
       },
       {
-        "commits": 23,
-        "lines": 1549,
+        "commits": 24,
+        "lines": 1550,
         "path": "src/reasoning_dataset_lab/cli.py"
       },
       {
-        "commits": 3,
-        "lines": 430,
+        "commits": 4,
+        "lines": 432,
         "path": "src/reasoning_dataset_lab/config.py"
       },
       {
@@ -741,13 +761,13 @@
         "path": "src/reasoning_dataset_lab/generators/base.py"
       },
       {
-        "commits": 4,
-        "lines": 550,
+        "commits": 5,
+        "lines": 552,
         "path": "src/reasoning_dataset_lab/generators/role_set.py"
       },
       {
-        "commits": 5,
-        "lines": 917,
+        "commits": 6,
+        "lines": 928,
         "path": "src/reasoning_dataset_lab/map.py"
       },
       {
@@ -761,8 +781,8 @@
         "path": "src/reasoning_dataset_lab/pilot_b/anchored_two_hop.py"
       },
       {
-        "commits": 48,
-        "lines": 17761,
+        "commits": 49,
+        "lines": 17792,
         "path": "src/reasoning_dataset_lab/pilot_b/bakeoff_judge.py"
       },
       {
@@ -771,13 +791,13 @@
         "path": "src/reasoning_dataset_lab/pilot_b/bakeoff_judge_score.py"
       },
       {
-        "commits": 9,
-        "lines": 4013,
+        "commits": 10,
+        "lines": 4014,
         "path": "src/reasoning_dataset_lab/pilot_b/bakeoff_part.py"
       },
       {
-        "commits": 1,
-        "lines": 174,
+        "commits": 2,
+        "lines": 194,
         "path": "src/reasoning_dataset_lab/pilot_b/bakeoff_project.py"
       },
       {
@@ -791,8 +811,8 @@
         "path": "src/reasoning_dataset_lab/pilot_b/device.py"
       },
       {
-        "commits": 7,
-        "lines": 3725,
+        "commits": 8,
+        "lines": 3727,
         "path": "src/reasoning_dataset_lab/pilot_b/fact_tables.py"
       },
       {
@@ -811,18 +831,18 @@
         "path": "src/reasoning_dataset_lab/pilot_b/low_margin_fields.py"
       },
       {
-        "commits": 12,
-        "lines": 1614,
+        "commits": 13,
+        "lines": 1616,
         "path": "src/reasoning_dataset_lab/pilot_b/models_and_build.py"
       },
       {
-        "commits": 14,
-        "lines": 2602,
+        "commits": 15,
+        "lines": 2616,
         "path": "src/reasoning_dataset_lab/pilot_b/ollama.py"
       },
       {
-        "commits": 8,
-        "lines": 993,
+        "commits": 9,
+        "lines": 994,
         "path": "src/reasoning_dataset_lab/pilot_b/rendering.py"
       },
       {
@@ -866,8 +886,8 @@
         "path": "src/reasoning_dataset_lab/pilot_b/three_way_wording.py"
       },
       {
-        "commits": 5,
-        "lines": 881,
+        "commits": 6,
+        "lines": 882,
         "path": "src/reasoning_dataset_lab/pilot_b/unanimity.py"
       },
       {
@@ -876,8 +896,8 @@
         "path": "src/reasoning_dataset_lab/pilot_b/value_certification.py"
       },
       {
-        "commits": 2,
-        "lines": 1258,
+        "commits": 3,
+        "lines": 1261,
         "path": "src/reasoning_dataset_lab/pilot_b/variety.py"
       },
       {
@@ -886,8 +906,8 @@
         "path": "src/reasoning_dataset_lab/pilot_b/variety_targets.yaml"
       },
       {
-        "commits": 15,
-        "lines": 3881,
+        "commits": 16,
+        "lines": 3885,
         "path": "src/reasoning_dataset_lab/pilot_b/waves_and_sealing.py"
       },
       {
@@ -1051,8 +1071,8 @@
         "path": "tests/pilot_b_fakes.py"
       },
       {
-        "commits": 4,
-        "lines": 646,
+        "commits": 5,
+        "lines": 651,
         "path": "tests/test_anchored_two_hop.py"
       },
       {
@@ -1071,8 +1091,8 @@
         "path": "tests/test_bakeoff_judge_d3_transport.py"
       },
       {
-        "commits": 6,
-        "lines": 1781,
+        "commits": 7,
+        "lines": 1784,
         "path": "tests/test_bakeoff_judge_harness.py"
       },
       {
@@ -1086,18 +1106,18 @@
         "path": "tests/test_bakeoff_judge_spread.py"
       },
       {
-        "commits": 4,
-        "lines": 3005,
+        "commits": 5,
+        "lines": 3013,
         "path": "tests/test_bakeoff_part.py"
       },
       {
-        "commits": 7,
-        "lines": 2742,
+        "commits": 8,
+        "lines": 2743,
         "path": "tests/test_bakeoff_prereg_build.py"
       },
       {
-        "commits": 5,
-        "lines": 1811,
+        "commits": 6,
+        "lines": 1813,
         "path": "tests/test_boot_gatekeeper_judge.py"
       },
       {
@@ -1131,18 +1151,18 @@
         "path": "tests/test_colab_d5c_schedules_arm.py"
       },
       {
-        "commits": 21,
-        "lines": 7093,
+        "commits": 22,
+        "lines": 7094,
         "path": "tests/test_colab_d5c_six_arm.py"
       },
       {
-        "commits": 52,
-        "lines": 32281,
+        "commits": 53,
+        "lines": 32285,
         "path": "tests/test_colab_judge_launcher.py"
       },
       {
-        "commits": 12,
-        "lines": 6972,
+        "commits": 13,
+        "lines": 6997,
         "path": "tests/test_colab_judge_qwen36.py"
       },
       {
@@ -1161,8 +1181,8 @@
         "path": "tests/test_colab_runend_before_tar.py"
       },
       {
-        "commits": 1,
-        "lines": 1453,
+        "commits": 2,
+        "lines": 1454,
         "path": "tests/test_colab_synthetic_time_one.py"
       },
       {
@@ -1171,8 +1191,8 @@
         "path": "tests/test_colab_three_way_contradicted_pass_mode.py"
       },
       {
-        "commits": 2,
-        "lines": 802,
+        "commits": 3,
+        "lines": 815,
         "path": "tests/test_colab_three_way_partial_upload.py"
       },
       {
@@ -1186,9 +1206,14 @@
         "path": "tests/test_config.py"
       },
       {
-        "commits": 9,
-        "lines": 2739,
+        "commits": 10,
+        "lines": 2742,
         "path": "tests/test_counted_pin_and_no_capacity.py"
+      },
+      {
+        "commits": 1,
+        "lines": 112,
+        "path": "tests/test_fuzz_corpus.py"
       },
       {
         "commits": 1,
@@ -1221,8 +1246,8 @@
         "path": "tests/test_pilot_b_ollama_adapters.py"
       },
       {
-        "commits": 3,
-        "lines": 920,
+        "commits": 4,
+        "lines": 922,
         "path": "tests/test_pilot_b_part_a.py"
       },
       {
@@ -1231,8 +1256,8 @@
         "path": "tests/test_pilot_b_part_b.py"
       },
       {
-        "commits": 2,
-        "lines": 331,
+        "commits": 3,
+        "lines": 334,
         "path": "tests/test_pilot_b_part_c.py"
       },
       {
@@ -1281,28 +1306,28 @@
         "path": "tests/test_pilot_b_value_sets.py"
       },
       {
-        "commits": 5,
-        "lines": 1362,
+        "commits": 6,
+        "lines": 1363,
         "path": "tests/test_pilot_b_variety.py"
       },
       {
-        "commits": 3,
-        "lines": 169,
+        "commits": 4,
+        "lines": 191,
         "path": "tests/test_python_support.py"
       },
       {
-        "commits": 4,
-        "lines": 2817,
+        "commits": 5,
+        "lines": 2821,
         "path": "tests/test_qwen36_arms_one_job.py"
       },
       {
-        "commits": 6,
-        "lines": 934,
+        "commits": 7,
+        "lines": 939,
         "path": "tests/test_qwen36_engine_pins.py"
       },
       {
-        "commits": 3,
-        "lines": 2269,
+        "commits": 4,
+        "lines": 2273,
         "path": "tests/test_qwen36_non_thinking_arms.py"
       },
       {
@@ -1311,8 +1336,8 @@
         "path": "tests/test_rate_rereads.py"
       },
       {
-        "commits": 4,
-        "lines": 468,
+        "commits": 5,
+        "lines": 469,
         "path": "tests/test_role_set_adapter.py"
       },
       {
@@ -1336,8 +1361,8 @@
         "path": "tests/test_session_env_probe_fix.py"
       },
       {
-        "commits": 11,
-        "lines": 2047,
+        "commits": 12,
+        "lines": 2049,
         "path": "tests/test_shortcut_probe.py"
       },
       {
@@ -1366,9 +1391,9 @@
     "level": "low",
     "reason": "fewer than 25 source files reach 10 revisions in the window"
   },
-  "generatedAt": "2026-12-08T12:59:49.422Z",
+  "generatedAt": "2026-12-08T13:27:04.871Z",
   "generatedFrom": {
-    "commit": "96c0fc9486e06b5df3d50d576294965735d2676c"
+    "commit": "13657f55d00223b1a9de86d3a1ee7bbcb7f8b082"
   },
   "packageImports": {
     "filesWithLeftOutImports": 0,
@@ -1817,7 +1842,7 @@
     "floor": "fallen",
     "floorHeld": false,
     "floorTrigger": "revision-depth",
-    "headDate": "2026-12-07T09:56:46-05:00",
+    "headDate": "2026-12-08T08:00:23-05:00",
     "inScopeFiles": 241,
     "pinnedStart": null,
     "priorFloor": "fallen",
@@ -1826,7 +1851,7 @@
     "revisions": 5,
     "shared": 10,
     "sharedFloorUsed": 3,
-    "since": "2026-06-10T14:56:46.000Z",
+    "since": "2026-06-11T13:00:23.000Z",
     "sourceExtensions": [
       ".js",
       ".mjs",

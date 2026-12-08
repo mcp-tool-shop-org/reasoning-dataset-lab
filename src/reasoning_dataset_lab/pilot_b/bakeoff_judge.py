@@ -70,32 +70,13 @@ from reasoning_dataset_lab.pilot_b.device import (
     normalize_judge_device,
 )
 from reasoning_dataset_lab.pilot_b.low_margin_fields import (
+    LOW_MARGIN_CANARY_FIELD_PAIRS,  # noqa: F401
     ConflictingLowMarginCanaryFieldError,
     check_low_margin_canary_conflicts as _shared_check_low_margin_canary_conflicts,
     resolve_low_margin_or_canary_field as _shared_resolve_low_margin_or_canary_field,
 )
-from reasoning_dataset_lab.pilot_b.run_records import (
-    OUTCOME_DRAFT_FILENAME,
-    REVERIFY_HINT_TEMPLATE,
-    SYNTHETIC_ITEM_ID_PREFIX,
-    UNVERIFIED_JUDGE_DONE_FILENAME,
-    collect_run_unverified_passes,
-    find_synthetic_in_run_dir,
-    format_unverified_or_incomplete_refusal,
-)
-from reasoning_dataset_lab.pilot_b.three_way_wording import (
-    CANARY_ROWS_SUFFIX,
-    NLI_PASS_MODES,
-    PASS_MODE_CHOICES,
-    THREE_WAY_PASS_MODES,
-    TWO_QUESTION_PASS_MODES,
-    PassMode,
-    judge_done_filename_for_pass,
-    judge_supports_pass_mode,
-    rows_filename_is_canary,
-    rows_filename_is_three_way,
-    three_way_wording,
-)
+from reasoning_dataset_lab.pilot_b.run_records import OUTCOME_DRAFT_FILENAME, REVERIFY_HINT_TEMPLATE, SYNTHETIC_ITEM_ID_PREFIX, UNVERIFIED_JUDGE_DONE_FILENAME, collect_run_unverified_passes, find_synthetic_in_run_dir, format_unverified_or_incomplete_refusal
+from reasoning_dataset_lab.pilot_b.three_way_wording import CANARY_ROWS_SUFFIX, NLI_PASS_MODES, PASS_MODE_CHOICES, THREE_WAY_PASS_MODES, TWO_QUESTION_PASS_MODES, PassMode, judge_done_filename_for_pass, judge_supports_pass_mode, rows_filename_is_canary, rows_filename_is_three_way, three_way_wording
 OrderMode = Literal["AB", "BA"]
 DoneReason = Literal["stop", "length", "abort", "error"]
 RowState = Literal["parsed", "unparseable", "length_stop", "aborted"]
@@ -1605,9 +1586,6 @@ class BaseJudgeAdapter:
         pass_mode: PassMode,
     ) -> ParsedJudgeReadout:
         raise NotImplementedError  # pragma: no cover
-
-
-JudgeAdapter = BaseJudgeAdapter
 
 
 def render_three_way_choice_user_content(
@@ -13152,6 +13130,12 @@ class FlashInferBuildShimGuard:
         self.engine_stop_path = None
         self._installed = False
 
+    def __del__(self) -> None:
+        try:
+            self.uninstall()
+        except Exception:
+            pass
+
 
 class FlashInferRunNinjaGuard:
     """Wraps both `flashinfer.jit.cpp_ext.run_ninja` and `flashinfer.jit.core.run_ninja` to refuse any JIT compile."""
@@ -13745,89 +13729,96 @@ class VllmJudgeTransport:
             eff_jit_log_path = Path(temp_jit_dir.name) / "jit_build.jsonl"
             os.environ[QWEN36_FLASHINFER_JIT_BUILD_LOG_ENV_VAR] = str(eff_jit_log_path)
 
-        # Take the cgroup non-reclaimable memory reading and install child-inherited shims before importing flashinfer or vLLM.
-        self._jit_build_plan = ensure_qwen36_jit_build_env_before_llm()
-        if self._build_shim_guard is None:
-            self._build_shim_guard = FlashInferBuildShimGuard(marker_dir=self._jit_shim_marker_dir)
-        self._build_shim_guard.install()
-        if self._run_ninja_guard is None:
-            self._run_ninja_guard = FlashInferRunNinjaGuard()
-        self._run_ninja_guard.install()
         try:
-            self._prebuilt_jit_cache_info = verify_qwen36_prebuilt_kernels_before_llm()
-        except Exception as llm_exc:
+            # Take the cgroup non-reclaimable memory reading and install child-inherited shims before importing flashinfer or vLLM.
+            self._jit_build_plan = ensure_qwen36_jit_build_env_before_llm()
+            if self._build_shim_guard is None:
+                self._build_shim_guard = FlashInferBuildShimGuard(marker_dir=self._jit_shim_marker_dir)
+            self._build_shim_guard.install()
+            if self._run_ninja_guard is None:
+                self._run_ninja_guard = FlashInferRunNinjaGuard()
+            self._run_ninja_guard.install()
             try:
-                self.verify_no_build_entered(chain_from=llm_exc)
-            finally:
-                self.close_build_guard()
-            raise
-        if self._compute_cap_info is not None:
-            self._prebuilt_jit_cache_info["compute_capability"] = self._compute_cap_info["compute_capability"]
-            self._prebuilt_jit_cache_info["compute_capability_source"] = self._compute_cap_info["source"]
-        self._workspace_baseline = snapshot_flashinfer_workspaces()
-        self._build_entered = False
-        from vllm import LLM
-        child_progress_raw = os.environ.get("RDLAB_JUDGE_CHILD_PROGRESS_FILE", "").strip()
-        eff_child_progress: Path | None = (
-            Path(child_progress_raw) if child_progress_raw else getattr(self, "_progress_file", None)
-        )
-        if eff_child_progress is not None:
-            for child_rec in (
-                {
-                    "kind": "jit_build_jobs",
-                    "stage": "before_llm",
-                    "judge_id": spec.judge_id,
-                    "jobs": self._jit_build_plan.get("jobs"),
-                    "limit_bytes": self._jit_build_plan.get("limit_bytes"),
-                    "current_bytes": self._jit_build_plan.get("current_bytes"),
-                    "nonreclaimable_bytes": self._jit_build_plan.get("nonreclaimable_bytes"),
-                    "used_bytes": self._jit_build_plan.get("used_bytes"),
-                    "used_source": self._jit_build_plan.get("used_source"),
-                    "selected_cgroup_path": self._jit_build_plan.get("selected_cgroup_path"),
-                    "cgroup_chain": self._jit_build_plan.get("cgroup_chain"),
-                    "source": self._jit_build_plan.get("source"),
-                },
-                {
-                    "kind": "prebuilt_jit_cache",
-                    "stage": "before_llm",
-                    "judge_id": spec.judge_id,
-                    **self._prebuilt_jit_cache_info,
-                },
-            ):
+                self._prebuilt_jit_cache_info = verify_qwen36_prebuilt_kernels_before_llm()
+            except Exception as llm_exc:
                 try:
-                    _append_child_progress_line(
-                        eff_child_progress,
-                        child_rec,
-                        lock=_CHILD_PROGRESS_LOCK,
-                    )
-                except OSError:
-                    pass
-        t_llm_init = time.monotonic()
-        try:
-            self._llm = LLM(
-                model=str(self._snapshot_dir),
-                dtype=self.torch_dtype,
-                tensor_parallel_size=1,
-                trust_remote_code=False,
-                language_model_only=True,
-                max_model_len=max_model_len,
-                gpu_memory_utilization=QWEN36_GPU_MEMORY_UTILIZATION,
-                enforce_eager=QWEN36_ENFORCE_EAGER,
-                logprobs_mode=QWEN36_LOGPROBS_MODE,
-                max_num_seqs=QWEN36_MAX_NUM_SEQS,
-                max_num_batched_tokens=max_num_batched_tokens,
-                enable_prefix_caching=QWEN36_ENABLE_PREFIX_CACHING,
+                    self.verify_no_build_entered(chain_from=llm_exc)
+                finally:
+                    self.close_build_guard()
+                raise
+            if self._compute_cap_info is not None:
+                self._prebuilt_jit_cache_info["compute_capability"] = self._compute_cap_info["compute_capability"]
+                self._prebuilt_jit_cache_info["compute_capability_source"] = self._compute_cap_info["source"]
+            self._workspace_baseline = snapshot_flashinfer_workspaces()
+            self._build_entered = False
+            from vllm import LLM
+            child_progress_raw = os.environ.get("RDLAB_JUDGE_CHILD_PROGRESS_FILE", "").strip()
+            eff_child_progress: Path | None = (
+                Path(child_progress_raw) if child_progress_raw else getattr(self, "_progress_file", None)
             )
-        except Exception as llm_exc:
+            if eff_child_progress is not None:
+                for child_rec in (
+                    {
+                        "kind": "jit_build_jobs",
+                        "stage": "before_llm",
+                        "judge_id": spec.judge_id,
+                        "jobs": self._jit_build_plan.get("jobs"),
+                        "limit_bytes": self._jit_build_plan.get("limit_bytes"),
+                        "current_bytes": self._jit_build_plan.get("current_bytes"),
+                        "nonreclaimable_bytes": self._jit_build_plan.get("nonreclaimable_bytes"),
+                        "used_bytes": self._jit_build_plan.get("used_bytes"),
+                        "used_source": self._jit_build_plan.get("used_source"),
+                        "selected_cgroup_path": self._jit_build_plan.get("selected_cgroup_path"),
+                        "cgroup_chain": self._jit_build_plan.get("cgroup_chain"),
+                        "source": self._jit_build_plan.get("source"),
+                    },
+                    {
+                        "kind": "prebuilt_jit_cache",
+                        "stage": "before_llm",
+                        "judge_id": spec.judge_id,
+                        **self._prebuilt_jit_cache_info,
+                    },
+                ):
+                    try:
+                        _append_child_progress_line(
+                            eff_child_progress,
+                            child_rec,
+                            lock=_CHILD_PROGRESS_LOCK,
+                        )
+                    except OSError:
+                        pass
+            t_llm_init = time.monotonic()
             try:
-                self.verify_no_build_entered(chain_from=llm_exc)
+                self._llm = LLM(
+                    model=str(self._snapshot_dir),
+                    dtype=self.torch_dtype,
+                    tensor_parallel_size=1,
+                    trust_remote_code=False,
+                    language_model_only=True,
+                    max_model_len=max_model_len,
+                    gpu_memory_utilization=QWEN36_GPU_MEMORY_UTILIZATION,
+                    enforce_eager=QWEN36_ENFORCE_EAGER,
+                    logprobs_mode=QWEN36_LOGPROBS_MODE,
+                    max_num_seqs=QWEN36_MAX_NUM_SEQS,
+                    max_num_batched_tokens=max_num_batched_tokens,
+                    enable_prefix_caching=QWEN36_ENABLE_PREFIX_CACHING,
+                )
+            except Exception as llm_exc:
+                try:
+                    self.verify_no_build_entered(chain_from=llm_exc)
+                finally:
+                    self.close_build_guard()
+                raise
             finally:
-                self.close_build_guard()
-            raise
+                self._llm_init_seconds = round(max(0.0, time.monotonic() - t_llm_init), 6)
+                self._cgroup_memory_peak_bytes = _read_cgroup_memory_peak_bytes()
+                self._jit_build_summary = read_flashinfer_jit_build_log(eff_jit_log_path)
+                if temp_jit_dir is not None:
+                    if os.environ.get(QWEN36_FLASHINFER_JIT_BUILD_LOG_ENV_VAR) == str(eff_jit_log_path):
+                        os.environ.pop(QWEN36_FLASHINFER_JIT_BUILD_LOG_ENV_VAR, None)
+                    temp_jit_dir.cleanup()
+                    temp_jit_dir = None
         finally:
-            self._llm_init_seconds = round(max(0.0, time.monotonic() - t_llm_init), 6)
-            self._cgroup_memory_peak_bytes = _read_cgroup_memory_peak_bytes()
-            self._jit_build_summary = read_flashinfer_jit_build_log(eff_jit_log_path)
             if temp_jit_dir is not None:
                 if os.environ.get(QWEN36_FLASHINFER_JIT_BUILD_LOG_ENV_VAR) == str(eff_jit_log_path):
                     os.environ.pop(QWEN36_FLASHINFER_JIT_BUILD_LOG_ENV_VAR, None)
@@ -14448,6 +14439,9 @@ def elephant_fake_response(
         seconds=0.001,
         system_one_result=sys_one,
     )
+
+
+JudgeAdapter = BaseJudgeAdapter
 
 
 if __name__ == "__main__":
