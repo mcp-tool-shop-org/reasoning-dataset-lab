@@ -56,12 +56,14 @@ from pathlib import Path
 import random
 import re
 import secrets
+import shutil
 import signal
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+import weakref
 from typing import Any, Literal, Protocol, runtime_checkable
 
 from reasoning_dataset_lab.errors import RdlabError, refused_error, usage_error
@@ -12934,7 +12936,7 @@ class FlashInferBuildShimGuard:
     ) -> None:
         self._marker_dir: Path | None = Path(marker_dir) if marker_dir is not None else None
         self._default_cuda_home: Path = Path(default_cuda_home)
-        self._temp_dir: tempfile.TemporaryDirectory[str] | None = None
+        self._temp_dir_finalizer: weakref.finalize[Any, Any] | None = None
         self._installed: bool = False
         self._saved_env: dict[str, str | None] = {}
         self._owns_fallback_marker: bool = False
@@ -12959,8 +12961,8 @@ class FlashInferBuildShimGuard:
         if self._installed:
             return
         cuda_src = resolve_cuda_home_for_shim(default_cuda_home=self._default_cuda_home)
-        temp_dir = tempfile.TemporaryDirectory(prefix="rdlab-jit-shim-")
-        root = Path(temp_dir.name).resolve()
+        temp_dir_path = tempfile.mkdtemp(prefix="rdlab-jit-shim-")
+        root = Path(temp_dir_path).resolve()
         bin_dir = root / "bin"
         bin_dir.mkdir(parents=True, exist_ok=True)
         existing_marker = os.environ.get(QWEN36_JIT_SHIM_MARKER_ENV_VAR, "").strip()
@@ -12990,7 +12992,7 @@ class FlashInferBuildShimGuard:
                 try:
                     os.symlink(str(sub_src), str(sub_dst))
                 except OSError as exc:
-                    temp_dir.cleanup()
+                    shutil.rmtree(temp_dir_path, ignore_errors=True)
                     if owns_fallback_marker and marker_p.is_file() and marker_p.stat().st_size == 0:
                         marker_p.unlink()
                     if owns_fallback_stop and stop_p.is_file() and stop_p.stat().st_size == 0:
@@ -13001,7 +13003,7 @@ class FlashInferBuildShimGuard:
                         "Ensure the shim directory supports symbolic links and CUDA_HOME/CUDA_PATH is readable.",
                     ) from exc
 
-        self._temp_dir = temp_dir
+        self._temp_dir_finalizer = weakref.finalize(self, shutil.rmtree, temp_dir_path, ignore_errors=True)
         self._owns_fallback_marker = owns_fallback_marker
         self._owns_fallback_engine_stop = owns_fallback_stop
 
@@ -13114,9 +13116,9 @@ class FlashInferBuildShimGuard:
             else:
                 os.environ[k] = prev
         self._saved_env = {}
-        if self._temp_dir is not None:
-            self._temp_dir.cleanup()
-            self._temp_dir = None
+        if self._temp_dir_finalizer is not None:
+            self._temp_dir_finalizer()
+            self._temp_dir_finalizer = None
         if self._owns_fallback_marker and self.marker_path is not None and self.marker_path.is_file():
             if self.marker_path.stat().st_size == 0:
                 self.marker_path.unlink()
@@ -13129,12 +13131,6 @@ class FlashInferBuildShimGuard:
         self.shim_bin_dir = None
         self.engine_stop_path = None
         self._installed = False
-
-    def __del__(self) -> None:
-        try:
-            self.uninstall()
-        except Exception:
-            pass
 
 
 class FlashInferRunNinjaGuard:

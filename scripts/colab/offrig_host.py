@@ -1765,7 +1765,7 @@ class OffrigMcpClient:
             for thread in (self._reader_thread, self._stderr_thread):
                 if thread is not None and thread.is_alive():
                     thread.join(timeout=1.0)
-            for stream in (proc.stdout, proc.stderr):
+            for stream in (getattr(proc, "stdout", None), getattr(proc, "stderr", None)):
                 if stream is not None:
                     try:
                         stream.close()

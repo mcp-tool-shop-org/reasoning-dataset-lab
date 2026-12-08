@@ -1,6 +1,6 @@
 # reasoning-dataset-lab: how it works
 
-Mapped at 2026-12-08 from commit 13657f5 by Atlas 1.28.0.
+Mapped at 2026-12-08 from commit 6bcd402 by Atlas 1.28.0.
 
 ## What this is
 
@@ -8,9 +8,9 @@ reasoning-dataset-lab plans a dataset as a pre-registered map, builds items whos
 
 10 parts, mostly Python (116 files), shell (4), CSS (2), JavaScript (2), TypeScript (2) and Astro (1). Work enters through 5 doors; the busiest is ci, which reaches 4 parts. It publishes to PyPI. It deploys a site to GitHub Pages. People run rdlab.
 
-## What changed since 2026-12-08 (96c0fc9)
+## What changed since 2026-12-08 (13657f5)
 
-Nothing structural changed since 2026-12-08; 3 files changed content.
+Nothing structural changed since 2026-12-08; 2 files changed content.
 
 ## What comes in
 
@@ -98,6 +98,7 @@ Read those in order to follow one run of rdlab end to end. This path follows rdl
 - 12 reads go to the directory the command is run in, not to this repository.
 - 1 read goes to the directory the command is run in (memory.kmem.usage_in_bytes) or a path its caller passes, not to this repository.
 - 1 read goes to the home directory (.config/, AppData/ and Library/) or a path its caller passes, not to this repository.
+- 1 write goes to a temporary directory, not to this repository.
 - Statistics confidence is low: fewer than 25 source files reach 10 revisions in the window.
 
 Regenerate with `npx --yes @dogfood-lab/atlas map`.

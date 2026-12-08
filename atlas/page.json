@@ -46,7 +46,7 @@
     "fileCounts": {
       "added": 0,
       "assigned": 0,
-      "changed": 3,
+      "changed": 2,
       "moved": 0,
       "parts": 2,
       "removed": 0,
@@ -55,13 +55,13 @@
     "items": [
       {
         "kind": "counts",
-        "sentence": "Nothing structural changed since 2026-12-08; 3 files changed content.",
+        "sentence": "Nothing structural changed since 2026-12-08; 2 files changed content.",
         "subjects": []
       }
     ],
     "since": {
-      "commit": "96c0fc9486e06b5df3d50d576294965735d2676c",
-      "generatedAt": "2026-12-08T12:59:49.422Z"
+      "commit": "13657f55d00223b1a9de86d3a1ee7bbcb7f8b082",
+      "generatedAt": "2026-12-08T13:27:04.871Z"
     },
     "unchanged": true
   },
@@ -148,7 +148,7 @@
     "Window: 180 days; a pair counts from 3 shared commits, since 18 source files reach 10 revisions; the floor rises to 10 when 25 do."
   ],
   "changesTogetherWithTests": 1,
-  "commit": "13657f55d00223b1a9de86d3a1ee7bbcb7f8b082",
+  "commit": "6bcd4029e5b986b267d40b62067c1f9e4f9ededb",
   "defaultBranch": "main",
   "derived": "10 parts, mostly Python (116 files), shell (4), CSS (2), JavaScript (2), TypeScript (2) and Astro (1). Work enters through 5 doors; the busiest is ci, which reaches 4 parts. It publishes to PyPI. It deploys a site to GitHub Pages. People run rdlab.",
   "doors": [
@@ -341,7 +341,7 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-08T13:27:04.871Z",
+  "generatedAt": "2026-12-08T13:52:27.287Z",
   "limits": [
     "8 import sites name a declared dependency that shares its name with a local module (role_set); they are read as the dependency, which is not in this repository.",
     "19 imports could not be resolved: `scripts/colab/vm_judges.py` imports a path built at run time; `scripts/colab/vm_judges.py` imports `device`, which is no module on its import path and no declared dependency, twice; `tests/test_bakeoff_judge_d3_transport.py` imports a path built at run time; and 15 more.",
@@ -351,6 +351,7 @@
     "12 reads go to the directory the command is run in, not to this repository.",
     "1 read goes to the directory the command is run in (memory.kmem.usage_in_bytes) or a path its caller passes, not to this repository.",
     "1 read goes to the home directory (.config/, AppData/ and Library/) or a path its caller passes, not to this repository.",
+    "1 write goes to a temporary directory, not to this repository.",
     "Statistics confidence is low: fewer than 25 source files reach 10 revisions in the window."
   ],
   "mainDoor": ".github/workflows/ci.yml",
