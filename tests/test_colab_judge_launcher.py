@@ -5,12 +5,12 @@ import json
 import os
 import re
 import shutil
-import signal
 import subprocess
 import sys
 import time
 import types
 import zipfile
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -13858,7 +13858,6 @@ def test_part2_item8_mono_seconds_elapsed_seconds_error_rate_state_and_both_venv
     - (c) Error-rate halt path preserves `readout.state` (`unparseable`) and does not increment `failed_to_run_count`.
     - (d) `run_device_check` and `run_gpu_gate` query both `venv-judge` and `venv-d3` even when `venv-judge` fails first.
     """
-    from reasoning_dataset_lab.errors import RdlabError
     from reasoning_dataset_lab.pilot_b import bakeoff_judge as bj_mod
 
     # (a) & (b): Child progress lines have `mono_seconds` + `since_start_seconds`, and `child_end` + `judge_done` have `elapsed_seconds`
@@ -24259,7 +24258,6 @@ def test_fix4_item1_synthesized_manifest_is_stub_deleted_after_run_and_ignored_b
     counted_items_file, anchor_items_src, p0a_items_src = _make_counted_part_and_50_anchors_and_114_p0a(
         tmp_path / "f4_i1_base", counted_count=100
     )
-    counted_manifest = counted_items_file.parent / "manifest.json"
     receipts_dir, hf_home = _make_synthetic_judge_snapshots_and_receipts(tmp_path / "f4_i1_rec")
 
     # 1. Verify _ensure_part_manifest_for_run synthesizes {"part_id": "stub", "synthesized": True} in stub/dryrun

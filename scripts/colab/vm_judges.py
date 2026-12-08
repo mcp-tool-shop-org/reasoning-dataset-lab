@@ -701,7 +701,6 @@ class _FallbackDeviceRefusalError(RuntimeError):
 
 try:
     from reasoning_dataset_lab.pilot_b.device import (
-        _CUDA_INDEX_DEVICE_RE,
         DeviceRefusalError,
         normalize_judge_device,
     )
@@ -713,7 +712,6 @@ except ModuleNotFoundError:
             == EXPECTED_DEVICE_PY_SHA256
         ):
             from device import (  # type: ignore[import-not-found,no-redef]
-                _CUDA_INDEX_DEVICE_RE,
                 DeviceRefusalError,
                 normalize_judge_device,
             )
@@ -11264,9 +11262,14 @@ VALID_VM_MODES: tuple[str, ...] = (
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    env_or = lambda k, d=None: os.environ.get(k) or d
-    env_int = lambda k, d: int(os.environ[k]) if os.environ.get(k) else d
-    env_path = lambda k, d=None: Path(os.environ[k]) if os.environ.get(k) else d
+    def env_or(k: str, d: str | None = None) -> str | None:
+        return os.environ.get(k) or d
+
+    def env_int(k: str, d: int) -> int:
+        return int(os.environ[k]) if os.environ.get(k) else d
+
+    def env_path(k: str, d: Path | None = None) -> Path | None:
+        return Path(os.environ[k]) if os.environ.get(k) else d
 
     parser = argparse.ArgumentParser(description="VM-side rdlab Colab judge runner")
     parser.add_argument(
@@ -13142,7 +13145,6 @@ def verify_shard_manifest_file(
 
 def _expected_repo_src_dir() -> Path:
     """Return the resolved repository `src` directory for shared rule imports."""
-    import inspect
 
     env_repo = os.environ.get("RDLAB_REPO_DIR", "").strip()
     if env_repo:
@@ -13169,7 +13171,6 @@ def _verify_module_under_repo_src(
     mod: Any, *, module_name: str, expected_src: Path
 ) -> None:
     """Refuse (`LOW_MARGIN_MODULE_OUTSIDE_REPO`) unless `mod` loaded from under `expected_src`."""
-    import inspect
 
     try:
         mod_origin: str | None = inspect.getfile(mod)
@@ -17071,7 +17072,7 @@ def run_gate(args: argparse.Namespace) -> int:
             content_free = (
                 int(disk_report["content_free_bytes"])
                 if disk_report is not None and "content_free_bytes" in disk_report
-                else _free_bytes_for_path(content_dir)
+                else _query_free_disk_bytes(content_dir)
             )
         except Exception:
             content_free = None
@@ -17079,7 +17080,7 @@ def run_gate(args: argparse.Namespace) -> int:
             hf_free = (
                 int(disk_report["hf_home_free_bytes"])
                 if disk_report is not None and "hf_home_free_bytes" in disk_report
-                else _free_bytes_for_path(hf_home)
+                else _query_free_disk_bytes(hf_home)
             )
         except Exception:
             hf_free = None
@@ -18148,7 +18149,8 @@ def _sync_qwen36_per_arm_receipts(
 
 def main(argv: list[str] | None = None) -> int:
     global _ACTIVE_VM_LOG_PATH, _ACTIVE_RUN_WALL_DEADLINE_MONOTONIC
-    if list(sys.argv[1:] if argv is None else argv)[:1] in (["reverify-unverified"], ["exclude-incomplete"]): return _dispatch_offline_rig_subcommand(list(sys.argv[1:] if argv is None else argv))  # noqa: E501
+    if list(sys.argv[1:] if argv is None else argv)[:1] in (["reverify-unverified"], ["exclude-incomplete"]):
+        return _dispatch_offline_rig_subcommand(list(sys.argv[1:] if argv is None else argv))
     try:
         args = parse_args(argv)
     except SystemExit as exc:

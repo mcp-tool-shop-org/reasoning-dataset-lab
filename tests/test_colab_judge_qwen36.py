@@ -333,7 +333,8 @@ def test_vllm_transport_sampling_and_first_answer_token_logprobs(
             recorded["sampling_params"] = sampling_params
             recorded["prompts_list"].append(prompts)
             recorded["sampling_params_list"].append(sampling_params)
-            lp_cls = lambda tok, lp: SimpleNamespace(decoded_token=tok, logprob=lp)
+            def lp_cls(tok: str, lp: float) -> SimpleNamespace:
+                return SimpleNamespace(decoded_token=tok, logprob=lp)
             if prompts[0].endswith("<think>\n"):
                 comp = SimpleNamespace(
                     text="<think>Reason</think>",
@@ -943,7 +944,8 @@ def test_verdict_disagreement_records_both_verdicts_and_counts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv(bakeoff_judge.QWEN36_MAX_NEW_TOKENS_ENV_VAR, "1024")
-    lp = lambda tok, prob: SimpleNamespace(decoded_token=tok, logprob=math.log(prob))
+    def lp(tok: str, prob: float) -> SimpleNamespace:
+        return SimpleNamespace(decoded_token=tok, logprob=math.log(prob))
     disagree_s1 = SimpleNamespace(
         text="<think>R</think>",
         token_ids=[10, 11, 12],
@@ -1053,7 +1055,8 @@ def test_missing_top20_probs_keeps_parsed_and_records_raw_logprobs_basis(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv(bakeoff_judge.QWEN36_MAX_NEW_TOKENS_ENV_VAR, "1024")
-    lp = lambda tok, prob: SimpleNamespace(decoded_token=tok, logprob=math.log(prob))
+    def lp(tok: str, prob: float) -> SimpleNamespace:
+        return SimpleNamespace(decoded_token=tok, logprob=math.log(prob))
     s1_comp = SimpleNamespace(
         text="<think>R</think>",
         token_ids=[10, 11, 12],
@@ -1527,7 +1530,8 @@ def test_prompt_cap_refuses_before_load_and_blocks_max_model_len_crash(
             return list(range(self.tok_len))
 
     # 1) Over QWEN36_PROMPT_TOKEN_CAP (4097 tokens) refuses in run_bakeoff_judge before LLM loads or generates.
-    lp = lambda tok, prob: SimpleNamespace(decoded_token=tok, logprob=math.log(prob))
+    def lp(tok: str, prob: float) -> SimpleNamespace:
+        return SimpleNamespace(decoded_token=tok, logprob=math.log(prob))
     dummy_comp = SimpleNamespace(
         text="<think>R</think>\nA",
         token_ids=[10, 12, 13, 32],
@@ -1640,7 +1644,8 @@ def test_child_end_counts_by_state_includes_aborted_and_sums_to_calls(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv(bakeoff_judge.QWEN36_MAX_NEW_TOKENS_ENV_VAR, "64")
-    lp = lambda tok, prob: SimpleNamespace(decoded_token=tok, logprob=math.log(prob))
+    def lp(tok: str, prob: float) -> SimpleNamespace:
+        return SimpleNamespace(decoded_token=tok, logprob=math.log(prob))
     abort_comp = SimpleNamespace(
         text="<think>R</think>",
         token_ids=[10, 12],
@@ -1778,7 +1783,8 @@ def test_resume_over_pre_argmax_rows_recomputes_or_refuses(
     monkeypatch.setenv(bakeoff_judge.QWEN36_MAX_NEW_TOKENS_ENV_VAR, "64")
     items = _synth_items(4)
     items_path = _write_items_jsonl(tmp_path / "items.jsonl", items)
-    lp = lambda tok, prob: SimpleNamespace(decoded_token=tok, logprob=math.log(prob))
+    def lp(tok: str, prob: float) -> SimpleNamespace:
+        return SimpleNamespace(decoded_token=tok, logprob=math.log(prob))
     fresh_s1 = SimpleNamespace(
         text="<think>R</think>",
         token_ids=[10, 12],
@@ -2002,7 +2008,8 @@ def _expected_seed_from_payload(payload: str) -> int:
 
 
 def _fake_vllm_two_stage(letter: str = "A") -> tuple[Any, Any]:
-    lp = lambda tok, prob: SimpleNamespace(decoded_token=tok, logprob=math.log(prob))
+    def lp(tok: str, prob: float) -> SimpleNamespace:
+        return SimpleNamespace(decoded_token=tok, logprob=math.log(prob))
     tid = {"A": 32, "B": 33, "C": 34}[letter]
     s1 = SimpleNamespace(
         text="<think>R</think>",
@@ -6036,7 +6043,6 @@ def test_launcher_four_post_exec_exits_and_parametrized_failed_outcomes_never_no
     expected_class: str,
 ) -> None:
     """All four post-exec launcher exit paths report their named `failure_class`, and non-ok outcomes never print `none`."""
-    from reasoning_dataset_lab.pilot_b import run_records
 
     receipts_dir, hf_home = _make_synthetic_judge_snapshots_and_receipts(tmp_path / "rec")
     items = _make_synthetic_public_items(tmp_path / "items", count=2)
@@ -6334,7 +6340,8 @@ def test_qwen36_two_stage_readout_edge_cases(
                 return [14]
             return [1, 2, 3]
 
-    lp = lambda tok, prob: SimpleNamespace(decoded_token=tok, logprob=math.log(prob))
+    def lp(tok: str, prob: float) -> SimpleNamespace:
+        return SimpleNamespace(decoded_token=tok, logprob=math.log(prob))
     # 1) Stage-1 length without </think> skips Stage 2; 2) Stage-1 EOS without </think> skips Stage 2;
     # 3) Stage-2 abort propagates abort; 4) Stage-2 length at max_tokens=1 -> done_reason='stop' & delimiter excluded.
     responses = [

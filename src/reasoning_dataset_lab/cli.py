@@ -54,7 +54,6 @@ from reasoning_dataset_lab.pilot_b.bakeoff_project import project_part_items
 from reasoning_dataset_lab.pilot_b.lockcheck_anchors import build_lc1_anchor_items
 from reasoning_dataset_lab.pilot_b.three_way_wording import PASS_MODE_CHOICES
 from reasoning_dataset_lab.pilot_b.bakeoff_judge import (
-    DEFAULT_SCHEDULE_SEED,
     DEFAULT_TORCH_DTYPE,
     check_bakeoff_logprob_mass,
     close_bakeoff_outputs,

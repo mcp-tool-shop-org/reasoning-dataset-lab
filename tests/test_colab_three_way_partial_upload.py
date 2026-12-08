@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -472,13 +471,13 @@ def test_three_way_limit_items_below_items_count_refuses_before_colab(tmp_path: 
     full = _project_part_items(part, tmp_path / "inputs" / "full.jsonl")
 
     cases = (
-        ("sched_10", "10", f"export RDLAB_ONLY_JUDGES=d3-mini; ", f"--pass-mode {SCHEDULES_MODE}"),
-        ("contra_10", "10", f"export RDLAB_ONLY_JUDGES=d3-mini; ", f"--pass-mode {CONTRA_MODE}"),
-        ("tw_10", "10", f"export RDLAB_ONLY_JUDGES=d3-mini; ", f"--pass-mode {THREE_WAY_MODE}"),
+        ("sched_10", "10", "export RDLAB_ONLY_JUDGES=d3-mini; ", f"--pass-mode {SCHEDULES_MODE}"),
+        ("contra_10", "10", "export RDLAB_ONLY_JUDGES=d3-mini; ", f"--pass-mode {CONTRA_MODE}"),
+        ("tw_10", "10", "export RDLAB_ONLY_JUDGES=d3-mini; ", f"--pass-mode {THREE_WAY_MODE}"),
         ("pj_10", "10", f"export RDLAB_ONLY_JUDGES=d3-mini; export RDLAB_JUDGE_PASS_MODES=d3-mini:{SCHEDULES_MODE}; ", ""),
-        ("sched_11", "11", f"export RDLAB_ONLY_JUDGES=d3-mini; ", f"--pass-mode {SCHEDULES_MODE}"),
-        ("sched_0", "0", f"export RDLAB_ONLY_JUDGES=d3-mini; ", f"--pass-mode {SCHEDULES_MODE}"),
-        ("sched_bad", "bad", f"export RDLAB_ONLY_JUDGES=d3-mini; ", f"--pass-mode {SCHEDULES_MODE}"),
+        ("sched_11", "11", "export RDLAB_ONLY_JUDGES=d3-mini; ", f"--pass-mode {SCHEDULES_MODE}"),
+        ("sched_0", "0", "export RDLAB_ONLY_JUDGES=d3-mini; ", f"--pass-mode {SCHEDULES_MODE}"),
+        ("sched_bad", "bad", "export RDLAB_ONLY_JUDGES=d3-mini; ", f"--pass-mode {SCHEDULES_MODE}"),
     )
     for tag, limit_val, extra_exports, pass_arg in cases:
         for dry in (True, False):

@@ -22,7 +22,6 @@ if str(Path(__file__).resolve().parents[1]) not in sys.path:
 from reasoning_dataset_lab.errors import RdlabError  # noqa: E402
 from reasoning_dataset_lab.pilot_b import bakeoff_judge, bakeoff_judge_score, run_records, three_way_wording  # noqa: E402
 from reasoning_dataset_lab.pilot_b.bakeoff_judge import (  # noqa: E402
-    BAKEOFF_JUDGE_SPECS,
     JUDGE_SPECS,
     JudgeInputItem,
     JudgeTransportResponse,

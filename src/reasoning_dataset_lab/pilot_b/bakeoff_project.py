@@ -36,8 +36,16 @@ def _read_checksums(part_dir: Path) -> dict[str, str]:
             f"The part has no checksums.txt at {path}.",
             "Pass the sealed part directory (part.json, checksums.txt, items.jsonl), e.g. .../part_bakeoff_sealed.",
         )
+    try:
+        checksum_text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise refused_error(
+            "PROJECTION_PART_INVALID",
+            f"checksums.txt at {path} could not be read as UTF-8: {exc}.",
+            "Restore the part's checksums.txt as the builder wrote it.",
+        ) from exc
     out: dict[str, str] = {}
-    for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+    for lineno, line in enumerate(checksum_text.splitlines(), start=1):
         if not line.strip():
             continue
         m = _CHECKSUM_LINE_RE.match(line)
@@ -109,8 +117,16 @@ def project_part_items(part_dir: Path, out_path: Path) -> dict[str, Any]:
             "part.json has no string part_id or no integer items_count.",
             "Pass a part built by rdlab bakeoff-part.",
         )
+    try:
+        items_text = items_bytes.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise refused_error(
+            "PROJECTION_PART_INVALID",
+            f"items.jsonl is not valid UTF-8: {exc}.",
+            "Restore the part.",
+        ) from exc
     lines: list[str] = []
-    for lineno, raw in enumerate(items_bytes.decode("utf-8").splitlines(), start=1):
+    for lineno, raw in enumerate(items_text.splitlines(), start=1):
         if not raw.strip():
             continue
         try:

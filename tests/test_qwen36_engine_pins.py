@@ -189,7 +189,8 @@ def _install_fake_runtime(
         def generate(self, prompts: list[str], sampling_params: Any) -> list[Any]:
             _ = sampling_params
             state["generate_calls"] += 1
-            lp_cls = lambda tok, lp: SimpleNamespace(decoded_token=tok, logprob=lp)
+            def lp_cls(tok: str, lp: float) -> SimpleNamespace:
+                return SimpleNamespace(decoded_token=tok, logprob=lp)
             if prompts[0].endswith("<think>\n"):
                 comp = SimpleNamespace(
                     text="<think>Reason</think>",
@@ -220,7 +221,7 @@ def _install_fake_runtime(
     monkeypatch.setitem(
         sys.modules,
         "transformers",
-        SimpleNamespace(__version__="5.22.2", AutoTokenizer=SimpleNamespace(from_pretrained=tok_builder if "tok_builder" in locals() else (lambda *a, **kw: FakeTokenizer()))),
+        SimpleNamespace(__version__="5.22.2", AutoTokenizer=SimpleNamespace(from_pretrained=locals().get("tok_builder") or (lambda *a, **kw: FakeTokenizer()))),
     )
     monkeypatch.setitem(sys.modules, "tokenizers", SimpleNamespace(__version__="0.23.3"))
     monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(__version__="2.14.0"))

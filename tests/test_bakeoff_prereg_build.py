@@ -1230,7 +1230,6 @@ def test_fix1_item7_logprob_mass_guard_refuses_non_pilot_40b_part(tmp_path: Path
     assert rep_from_dir["judges"]["mu-judge"]["status"] in ("PASS", "WARN")
 
     # Exercise configure_torch_determinism_with_reason exception fallback and domain/Monte Carlo helpers
-    import sys
     import types
 
     stub_torch = types.ModuleType("torch")

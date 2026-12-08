@@ -63,7 +63,6 @@ from reasoning_dataset_lab.pilot_b.ollama import (
 )
 from reasoning_dataset_lab.pilot_b.rendering import (
     NUMBERED_LINE_RE,
-    StyleIssue,
     style_lint,
 )
 from reasoning_dataset_lab.pilot_b.unanimity import (
@@ -77,7 +76,6 @@ from reasoning_dataset_lab.pilot_b.unanimity import (
     validate_chain_families,
 )
 from reasoning_dataset_lab.pilot_b.waves_and_sealing import (
-    DEFAULT_NUM_PREDICT,
     PilotBWaveRunResult,
     freeze_sealed_part,
     run_pilot_b_waves,

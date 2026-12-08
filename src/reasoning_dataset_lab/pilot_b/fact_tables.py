@@ -7,7 +7,7 @@ import json
 import random
 import re
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
 from reasoning_dataset_lab.errors import refused_error
 

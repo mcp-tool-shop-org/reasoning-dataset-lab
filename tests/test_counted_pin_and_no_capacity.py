@@ -740,7 +740,6 @@ def _stub_filled_goldens_from_lock_check_stub(tmp_path: Path) -> Path:
             "stub_transport": True,
         },
     }
-    import promote_goldens
 
     filled["filled_goldens_body_sha256"] = vm_judges.compute_filled_goldens_body_sha256(filled)
     path = filled_dir / "boot_gatekeeper_goldens.filled.json"
@@ -1496,7 +1495,7 @@ def test_ask1_live_shape_real_receipts_refused_on_mode_phase(tmp_path: Path) -> 
     assert t02_sha.startswith("d67236a7"), f"unexpected timeone-02 sha256: {t02_sha}"
 
     mu2b_doc = json.loads(mu2b_rec.read_text(encoding="utf-8"))
-    t02_doc = json.loads(t02_rec.read_text(encoding="utf-8"))
+    json.loads(t02_rec.read_text(encoding="utf-8"))
 
     # Confirm nesting on timeone-mu2b matches build_vm_receipt_doc:
     assert mu2b_doc["mode"] == "time-one"

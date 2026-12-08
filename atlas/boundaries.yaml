@@ -28,6 +28,10 @@ boundaries:
     globs:
       - src/**
     role: code
+  - name: fuzz
+    globs:
+      - fuzz/**
+    role: test
   - name: tests
     globs:
       - tests/**

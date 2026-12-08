@@ -26,7 +26,6 @@ from reasoning_dataset_lab.pilot_b.unanimity import (
     BlindReadPrompt,
     ModelIdentity,
     build_blind_read_prompt,
-    evaluate_triad_unanimity,
     run_unanimity_gate_batch,
     validate_chain_families,
 )
@@ -68,7 +67,7 @@ def test_family_check_refuses_writer_family_reader_overlap_muse_and_argon() -> N
     r2_granite = ModelIdentity(name="granite4.2:8b", family="granite", digest="c" * 64)
 
     # Valid 3 distinct families (Qwen writer, Nemotron + Granite blind readers)
-    validate_chain_families(writer, r1_granite := r2_granite, r1_nemotron)
+    validate_chain_families(writer, r2_granite, r1_nemotron)
 
     # Reader of the writer's family -> hard refusal
     r_same_as_writer = ModelIdentity(name="qwen3.8:27b", family="Qwen", digest="d" * 64)

@@ -18,7 +18,6 @@ from reasoning_dataset_lab.generators.base import (
     MapCell,
 )
 from reasoning_dataset_lab.generators.role_set import (
-    ASPIRE_SI_GATES_COMMIT,
     ASPIRE_SI_GATES_SHA256,
     ROLE_SET_COMMIT,
     RoleSetGenerator,

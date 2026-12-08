@@ -11,6 +11,7 @@ on:
       - tests/**
       - examples/**
       - docs/**
+      - fuzz/**
       - site/package*.json
       - site/src/content/docs/handbook/pilot-b.md
       - atlas/**
@@ -39,6 +40,15 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Lint (ruff)
+        uses: astral-sh/ruff-action@278981a28ce3188b1e39527901f38254bf3aac89 # v4.1.0
+        with:
+          version: "0.16.6"
+          args: "check"
+          src: "src tests scripts fuzz"
 
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
@@ -49,7 +59,7 @@ jobs:
         run: uv sync --frozen
 
       - name: Run pytest with coverage (floor 90%)
-        run: uv run pytest -v -n auto --dist worksteal --cov=reasoning_dataset_lab --cov-report=term-missing --cov-report=xml --cov-fail-under=90
+        run: uv run pytest -W error -v -n auto --dist worksteal --cov=reasoning_dataset_lab --cov-report=term-missing --cov-report=xml --cov-fail-under=90
 
       - name: Validate example map
         run: uv run rdlab map check examples/t10-pilot-a.map.yaml
@@ -91,6 +101,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
@@ -101,7 +113,7 @@ jobs:
         run: uv sync --frozen
 
       - name: Run pytest (no coverage on this leg)
-        run: uv run pytest -v --no-cov -n auto --dist worksteal
+        run: uv run pytest -W error -v --no-cov -n auto --dist worksteal
 
       - name: Validate example map
         run: uv run rdlab map check examples/t10-pilot-a.map.yaml
@@ -114,6 +126,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
@@ -124,7 +138,7 @@ jobs:
         run: uv sync --frozen
 
       - name: Run pytest (no coverage on this leg)
-        run: uv run pytest -v --no-cov -n auto --dist worksteal
+        run: uv run pytest -W error -v --no-cov -n auto --dist worksteal
 
       - name: Validate example map
         run: uv run rdlab map check examples/t10-pilot-a.map.yaml

@@ -1746,18 +1746,31 @@ class OffrigMcpClient:
                 proc.stdin.close()
         except OSError:
             pass
-        if not timed_out:
-            try:
-                proc.wait(timeout=3.0)
-                return
-            except subprocess.TimeoutExpired:
-                pass
-        proc.terminate()
         try:
-            proc.wait(timeout=0.3 if timed_out else 2.0)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.wait()
+            waited = False
+            if not timed_out:
+                try:
+                    proc.wait(timeout=3.0)
+                    waited = True
+                except subprocess.TimeoutExpired:
+                    pass
+            if not waited:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=0.3 if timed_out else 2.0)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+        finally:
+            for thread in (self._reader_thread, self._stderr_thread):
+                if thread is not None and thread.is_alive():
+                    thread.join(timeout=1.0)
+            for stream in (getattr(proc, "stdout", None), getattr(proc, "stderr", None)):
+                if stream is not None:
+                    try:
+                        stream.close()
+                    except OSError:
+                        pass
 
     def _send(self, msg: Mapping[str, Any]) -> None:
         if self._proc is None or self._proc.stdin is None:

@@ -11,6 +11,7 @@
     {
       "doors": 3,
       "importedBy": [
+        "fuzz",
         "scripts"
       ],
       "importedByTests": [
@@ -27,6 +28,16 @@
         "tests"
       ],
       "kind": "part",
+      "name": "fuzz",
+      "partLabel": "fuzz"
+    },
+    {
+      "doors": 1,
+      "importedBy": [],
+      "importedByTests": [
+        "tests"
+      ],
+      "kind": "part",
       "name": "scripts",
       "partLabel": "scripts"
     }
@@ -35,22 +46,22 @@
     "fileCounts": {
       "added": 0,
       "assigned": 0,
-      "changed": 22,
+      "changed": 2,
       "moved": 0,
-      "parts": 5,
+      "parts": 2,
       "removed": 0,
       "unassigned": 0
     },
     "items": [
       {
         "kind": "counts",
-        "sentence": "Nothing structural changed since 2026-11-27; 22 files changed content.",
+        "sentence": "Nothing structural changed since 2026-12-08; 2 files changed content.",
         "subjects": []
       }
     ],
     "since": {
-      "commit": "82c77599bd2e57bbc3071534095de37a5f2413fe",
-      "generatedAt": "2026-11-27T15:29:29.442Z"
+      "commit": "13657f55d00223b1a9de86d3a1ee7bbcb7f8b082",
+      "generatedAt": "2026-12-08T13:27:04.871Z"
     },
     "unchanged": true
   },
@@ -137,9 +148,9 @@
     "Window: 180 days; a pair counts from 3 shared commits, since 18 source files reach 10 revisions; the floor rises to 10 when 25 do."
   ],
   "changesTogetherWithTests": 1,
-  "commit": "f2be1a97339cab68997ab66961a34272a0ac8614",
+  "commit": "6bcd4029e5b986b267d40b62067c1f9e4f9ededb",
   "defaultBranch": "main",
-  "derived": "9 parts, mostly Python (113 files), shell (4), CSS (2), JavaScript (2), TypeScript (2) and Astro (1). Work enters through 4 doors; the busiest is ci, which reaches 3 parts. It publishes to PyPI. It deploys a site to GitHub Pages. People run rdlab.",
+  "derived": "10 parts, mostly Python (116 files), shell (4), CSS (2), JavaScript (2), TypeScript (2) and Astro (1). Work enters through 5 doors; the busiest is ci, which reaches 4 parts. It publishes to PyPI. It deploys a site to GitHub Pages. People run rdlab.",
   "doors": [
     {
       "checks": [],
@@ -161,7 +172,12 @@
         {
           "boundary": "tests",
           "depth": 0,
-          "files": 72
+          "files": 73
+        },
+        {
+          "boundary": "fuzz",
+          "depth": 1,
+          "files": 1
         },
         {
           "boundary": "src",
@@ -181,7 +197,7 @@
       "stages": [],
       "triggers": [
         "on a pull request",
-        "on a push to main touching 13 paths",
+        "on a push to main touching 14 paths",
         "or by hand"
       ],
       "untracked": "site/audit-report.json, which is not tracked"
@@ -240,11 +256,35 @@
       "runsMore": 0,
       "sends": [
         "publishes to PyPI",
-        "uploads dist/*.tar.gz and dist/*.whl to the release"
+        "creates a GitHub release",
+        "uploads release-assets/* and files named at run time to the release"
       ],
       "stages": [],
       "triggers": [
-        "when a release is published"
+        "when a tag matching `v*` is pushed"
+      ]
+    },
+    {
+      "checks": [],
+      "checksCount": 0,
+      "checksMore": 0,
+      "file": ".github/workflows/scorecard.yml",
+      "id": ".github/workflows/scorecard.yml",
+      "landings": [],
+      "name": "OpenSSF Scorecard",
+      "pushes": false,
+      "reach": [],
+      "runs": [],
+      "runsCount": 0,
+      "runsMore": 0,
+      "sends": [
+        "uploads a SARIF report to code scanning"
+      ],
+      "stages": [],
+      "triggers": [
+        "on a `branch_protection_rule` event",
+        "on a schedule (`29 7 * * 1`), Monday at 07:29 UTC",
+        "or by hand"
       ]
     },
     {
@@ -281,6 +321,11 @@
   "duplicatesNote": [],
   "edges": [
     {
+      "from": "fuzz",
+      "fromTests": false,
+      "to": "src"
+    },
+    {
       "from": "scripts",
       "fromTests": false,
       "to": "src"
@@ -296,16 +341,17 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-05T18:21:27.188Z",
+  "generatedAt": "2026-12-08T13:52:27.287Z",
   "limits": [
     "8 import sites name a declared dependency that shares its name with a local module (role_set); they are read as the dependency, which is not in this repository.",
-    "20 imports could not be resolved: `scripts/colab/vm_judges.py` imports a path built at run time; `scripts/colab/vm_judges.py` imports `device`, which is no module on its import path and no declared dependency, twice; `tests/test_bakeoff_judge_d3_transport.py` imports a path built at run time; and 16 more.",
-    "14 writes and 43 reads use paths built at run time and are not named here.",
+    "19 imports could not be resolved: `scripts/colab/vm_judges.py` imports a path built at run time; `scripts/colab/vm_judges.py` imports `device`, which is no module on its import path and no declared dependency, twice; `tests/test_bakeoff_judge_d3_transport.py` imports a path built at run time; and 15 more.",
+    "17 writes and 43 reads use paths built at run time and are not named here.",
     "1 write goes to places this repository does not track, so it is not listed as generated.",
-    "143 writes and 276 reads go to a path their caller passes, not to this repository.",
+    "143 writes and 279 reads go to a path their caller passes, not to this repository.",
     "12 reads go to the directory the command is run in, not to this repository.",
     "1 read goes to the directory the command is run in (memory.kmem.usage_in_bytes) or a path its caller passes, not to this repository.",
     "1 read goes to the home directory (.config/, AppData/ and Library/) or a path its caller passes, not to this repository.",
+    "1 write goes to a temporary directory, not to this repository.",
     "Statistics confidence is low: fewer than 25 source files reach 10 revisions in the window."
   ],
   "mainDoor": ".github/workflows/ci.yml",
@@ -314,13 +360,14 @@
     "certification": "certification",
     "docs": "docs",
     "examples": "examples",
+    "fuzz": "fuzz",
     "root": "the repository root",
     "scripts": "scripts",
     "site": "site",
     "src": "src",
     "tests": "tests"
   },
-  "parts": 9,
+  "parts": 10,
   "readers": [
     {
       "readers": [
@@ -341,13 +388,13 @@
   "startReason": "This path follows rdlab (a command people run) from its entry, since ci runs only tests and scripts that import no code here.",
   "summary": "reasoning-dataset-lab plans a dataset as a pre-registered map, builds items whose answer keys are constructed and proved by code, asks a local model only for the wording, and records the provenance of every item.",
   "summaryFrom": "person",
-  "testFiles": 93,
+  "testFiles": 94,
   "testedBy": {
     "scripts": 26,
-    "src": 63
+    "src": 64
   },
   "testedCodeParts": 2,
-  "unnamedWrites": 14,
+  "unnamedWrites": 17,
   "unread": [],
   "unreadFiles": 0,
   "unreadNote": [],

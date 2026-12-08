@@ -22,7 +22,7 @@ from typing import Any
 import yaml
 from role_set.generate.shortcuts import REGISTRY as ROLE_SET_SHORTCUT_REGISTRY
 
-from reasoning_dataset_lab.errors import RdlabError, refused_error, usage_error
+from reasoning_dataset_lab.errors import refused_error, usage_error
 
 ALLOWED_TOP_KEYS: frozenset[str] = frozenset(
     {
@@ -150,6 +150,13 @@ def _check_unknown_keys(
     allowed: frozenset[str],
     context: str,
 ) -> None:
+    non_str = sorted(repr(k) for k in mapping.keys() if not isinstance(k, str))
+    if non_str:
+        raise refused_error(
+            "MAP_INVALID_KEY",
+            f"Non-string key(s) in {context}: {', '.join(non_str)}.",
+            f"Use string keys only in {context}.",
+        )
     unknown = sorted(set(mapping.keys()) - allowed)
     if unknown:
         raise refused_error(
@@ -185,7 +192,7 @@ def load_map_yaml(path: Path) -> dict[str, Any]:
         )
     try:
         raw_text = path.read_text(encoding="utf-8-sig")
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         raise usage_error(
             "MAP_READ_ERROR",
             f"Failed to read map file {path}: {exc}",

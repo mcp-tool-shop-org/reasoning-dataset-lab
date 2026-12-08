@@ -8,7 +8,6 @@ import functools
 import hashlib
 import inspect
 import json
-import math
 from pathlib import Path
 import random
 from typing import Any
@@ -24,7 +23,6 @@ from reasoning_dataset_lab.pilot_b.shortcut_probe import (
     DEFAULT_GATE_ALPHA,
     GATE_1_NAME,
     GATE_1_VERSION,
-    THREE_CLASS_LABELS,
     _assign_triad_folds,
     _build_task_metrics,
     _has_zero_variance_numeric,

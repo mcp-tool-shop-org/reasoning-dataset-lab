@@ -19,18 +19,16 @@ if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from reasoning_dataset_lab.errors import RdlabError  # noqa: E402
-from reasoning_dataset_lab.pilot_b import bakeoff_judge, bakeoff_judge_score  # noqa: E402
+from reasoning_dataset_lab.pilot_b import bakeoff_judge  # noqa: E402
 from reasoning_dataset_lab.pilot_b.bakeoff_judge import (  # noqa: E402
     JUDGE_SPECS,
     JudgeInputItem,
     JudgeTransportResponse,
     Qwen36ChoiceAdapter,
-    TopLogprobEntry,
     close_bakeoff_outputs,
     derive_qwen36_call_seed,
     is_qwen36_text_before_letter,
     normalize_qwen36_arm,
-    qwen36_row_fields,
     qwen36_seed_derivation_name,
     render_qwen36_chat_prompt,
     resolve_qwen36_arm,
