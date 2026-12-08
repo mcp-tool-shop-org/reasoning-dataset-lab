@@ -12,6 +12,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License"></a>
   <a href="https://mcp-tool-shop-org.github.io/reasoning-dataset-lab/"><img src="https://img.shields.io/badge/docs-landing_page-blue" alt="Landing page"></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/mcp-tool-shop-org/reasoning-dataset-lab"><img src="https://api.scorecard.dev/projects/github.com/mcp-tool-shop-org/reasoning-dataset-lab/badge" alt="OpenSSF Scorecard"></a>
+  <a href="https://www.bestpractices.dev/projects/17764"><img src="https://www.bestpractices.dev/projects/17764/badge" alt="OpenSSF Best Practices"></a>
 </p>
 
 **A map-first lab for datasets of puzzles, quizzes and verification items, where code proves the answer key before any
