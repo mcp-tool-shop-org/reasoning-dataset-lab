@@ -32,7 +32,6 @@ from reasoning_dataset_lab.pilot_b.anchored_two_hop import (
     count_own_anchor_marker_defects,
     eligible_anchored_domains,
     material_body,
-    plan_anchored_schedule,
     rederive_anchored_key,
     ceiling_claim_floor,
     reporting_rules,
@@ -512,8 +511,8 @@ def test_anchored_build_seals_verifies_freezes_probes_and_resumes(tmp_path: Path
     assert [w["model_name"] for w in report["waves"]] == [ANCHORED_TEMPLATE_WRITER_IDENTITY.name] * 2
     assert report["gpu_guard"]["vram_peak_mib"] == 0 and report["ollama_server"]["owned"] is False
 
-    items = [json.loads(l) for l in (part_dir / "items.jsonl").read_text(encoding="utf-8").splitlines()]
-    keys = [json.loads(l) for l in keys_path.read_text(encoding="utf-8").splitlines()]
+    items = [json.loads(line) for line in (part_dir / "items.jsonl").read_text(encoding="utf-8").splitlines()]
+    keys = [json.loads(line) for line in keys_path.read_text(encoding="utf-8").splitlines()]
     assert len(items) == len(keys) == 36
     for item, key in zip(items, keys, strict=True):
         assert item["id"] == key["id"] and "key" not in item and "value_set_id" not in item

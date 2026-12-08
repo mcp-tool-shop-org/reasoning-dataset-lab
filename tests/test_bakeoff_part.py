@@ -15,7 +15,6 @@ import pytest
 from reasoning_dataset_lab.cli import run_cli
 from reasoning_dataset_lab.errors import EXIT_CLEAN, EXIT_REFUSED, RdlabError
 from reasoning_dataset_lab.pilot_b.bakeoff_part import (
-    BAKEOFF_PART_ID,
     DEFAULT_BAKEOFF_TRIADS,
     DEFAULT_VRAM_HALT_MIB,
     EXPECTED_V3_MANIFEST_SHA256,
@@ -24,7 +23,6 @@ from reasoning_dataset_lab.pilot_b.bakeoff_part import (
     GpuGuardMonitor,
     build_mock_writer_ollama_http_transport,
     check_output_dir_outside_repo,
-    compute_split_counts,
     default_v3_manifest_path,
     default_v3_review_queue_path,
     kill_pid_tree,
@@ -656,7 +654,6 @@ def test_writer_waves_render_and_word_failure_handling_and_edge_cases(tmp_path: 
 def test_fix1_non_mock_resolves_owned_runner_pid_and_refuses_unowned_process_table(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    import reasoning_dataset_lab.pilot_b.bakeoff_part as bo_mod
     from reasoning_dataset_lab.pilot_b.models_and_build import (
         build_fixture_licence_registry,
     )
@@ -2419,7 +2416,6 @@ def test_resume_recomputes_split_only_over_merged_set_with_zero_overlap(
     tmp_path: Path,
 ):
     from reasoning_dataset_lab.pilot_b.bakeoff_part import (
-        CertifiedValueSetSpec,
         PlannedBakeoffTriad,
         recompute_merged_split,
         verify_and_load_v3_value_sets,
@@ -2529,9 +2525,6 @@ def test_auto_drawn_shuffle_seed_resamples_and_never_refuses_across_200_runs(
     import secrets
     import reasoning_dataset_lab.pilot_b.ollama as ollama_mod
     from reasoning_dataset_lab.pilot_b.fact_tables import generate_fact_tables
-    from reasoning_dataset_lab.pilot_b.models_and_build import (
-        build_fixture_licence_registry,
-    )
     from reasoning_dataset_lab.pilot_b.ollama import (
         OllamaBlindReaderAdapter,
         OllamaWriterAdapter,
@@ -2800,7 +2793,6 @@ def test_claim_value_not_in_material_invariant_and_normalised_matching() -> None
     check_worded_triad(worded, require_values_in_material=True)
 
     # 1. Verify slug = display form = hyphen/case-normalised form all pass verify_triad_against_table & check_worded_triad
-    sup_claim = triad.claims["supported"]
     for variant in ("coldshutdown", "cold shutdown", "Cold-Shutdown"):
         # Construct a table where the state fact has slug 'coldshutdown' and claim uses `variant`
         state_table = build_sample_fact_table(

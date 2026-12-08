@@ -32,13 +32,10 @@ if str(_THIS_DIR) not in sys.path:
 from vm_judges import (  # noqa: E402
     ALLOWED_LOCK_CHECK_PROVENANCE_MODES,
     PROMOTABLE_LOCK_CHECK_PHASES,
-    STUB_WINDOW_IDS,
-    STUB_WINDOW_ID_TOKENS,
     RefusalError,
     boot_gatekeeper_goldens_stub_marks,
     compute_filled_goldens_body_sha256,
     compute_goldens_body_sha256,
-    is_stub_window_id,
 )
 
 EXPECTED_SCHEMA_VERSION = "1.0"
@@ -352,7 +349,6 @@ def verify_filled_goldens(
     prov_fp_sha = str(prov.get("session_fingerprint_sha256") or "").strip().lower() if isinstance(prov, Mapping) else ""
     prov_mode = str(prov.get("mode") or "").strip().lower() if isinstance(prov, Mapping) else ""
     prov_card = str(prov.get("card_type") or "").strip() if isinstance(prov, Mapping) else ""
-    prov_hash_source = str(prov.get("hash_source") or "").strip() if isinstance(prov, Mapping) else ""
     if (
         not isinstance(prov, Mapping)
         or not prov_window_id

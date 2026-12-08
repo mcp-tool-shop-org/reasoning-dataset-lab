@@ -24,7 +24,6 @@ from reasoning_dataset_lab.pilot_b.bakeoff_judge import (  # noqa: E402
     JUDGE_SPECS,
     JudgeInputItem,
     JudgeTransportResponse,
-    TopLogprobEntry,
     derive_qwen36_call_seed,
     normalize_qwen36_arms,
     resolve_qwen36_arms,
@@ -1379,7 +1378,6 @@ def test_failed_and_killed_arms_refused_by_scorer_while_completed_arm_scores(
     monkeypatch.setenv(bakeoff_judge.QWEN36_CANARY_CALLS_ENV_VAR, "0")
 
     # Replace generate so `nothink-greedy` fails after partial writes are staged.
-    state = {"calls": 0}
     orig_create = bakeoff_judge.VllmJudgeTransport._ensure_loaded
 
     def _wrapped_ensure_loaded(self: Any, *a: Any, **kw: Any) -> Any:
@@ -2030,8 +2028,6 @@ def test_reconcile_rejects_stale_wrong_config_arm_without_side_effects(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Reused run_dir with a stale wrong-config arm stays uncompleted, unsealed, and side-effect free on SIGKILL."""
-    import os
-    import signal
 
     part_dir = _make_builder_part(tmp_path / "part_stale", triads=3)
     items_path = _project_part_items(part_dir, tmp_path / "items.jsonl")

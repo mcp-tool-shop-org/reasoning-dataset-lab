@@ -34,7 +34,6 @@ from typing import Any
 
 import reasoning_dataset_lab.pilot_b.ollama as ollama_mod
 from reasoning_dataset_lab.errors import RdlabError, refused_error
-from reasoning_dataset_lab.map import check_map_file
 from reasoning_dataset_lab.pilot_b.fact_tables import (
     DOMAIN_CATALOGUE,
     ClosureTag,

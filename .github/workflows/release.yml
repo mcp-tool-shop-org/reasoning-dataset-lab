@@ -1,18 +1,24 @@
-# Publishes reasoning-dataset-lab to PyPI when a GitHub release is published.
-# Jobs: build, publish, upload. The publish step attaches PyPI's own attestations (PEP 740). The SLSA generator is not
-# used here: it must be referenced by tag, and this repository pins every action by commit sha (a test enforces it).
-# Trusted publishing: PyPI trusts this repository, this file name, and the
-# pypi environment. No API token is stored.
-# It runs only when a GitHub release is published: there is no manual trigger, so nothing
-# else can reach the publish job. It is not push-triggered.
-# Undo: delete the release asset. A PyPI file is yanked.
+# Publishes reasoning-dataset-lab to PyPI and stages signed, attested assets on an immutable GitHub Release.
+# Jobs: build -> stage-draft -> publish -> publish-release.
+# Immutable-release flow (org-wide Immutable Releases = All repositories):
+#   1. build: verify tag matches pyproject.toml version, build wheel + sdist via uv build.
+#   2. stage-draft: generate SHA-256 checksums, attest SLSA build provenance
+#      (`actions/attest-build-provenance`), sign every artifact into `<artifact>.sigstore.json`
+#      via keyless Cosign OIDC, and upload all assets onto a `--draft` GitHub Release FIRST.
+#   3. publish: publish wheel + sdist to PyPI via OIDC Trusted Publishing (PEP 740 attestations;
+#      PyPI trusts this repository, this file name, and the `pypi` environment).
+#   4. publish-release: seal the immutable GitHub Release via `gh release edit "$TAG" --draft=false`.
+# Trigger: version tags (`v*`) only — no manual dispatch. Every action is pinned by commit SHA
+# (enforced by tests/test_python_support.py).
+# Undo: delete draft release assets before seal, or yank PyPI file.
 # Owner: the Publisher.
 
 name: Release
 
 on:
-  release:
-    types: [published]
+  push:
+    tags:
+      - "v*"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -29,6 +35,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
@@ -46,7 +54,7 @@ jobs:
           if ref_type != "tag":
               raise SystemExit(
                   f"ref {ref_name!r} is a {ref_type}, not a tag. "
-                  "Dispatch this workflow on the release tag."
+                  "This workflow publishes only for a release tag."
               )
           version = tomllib.loads(
               pathlib.Path("pyproject.toml").read_text(encoding="utf-8")
@@ -64,10 +72,77 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
-          path: dist/
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
+          if-no-files-found: error
+
+  stage-draft:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: release-assets
+
+      - name: Generate SHA-256 checksums
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          pushd release-assets >/dev/null
+          sha256sum *.whl *.tar.gz > "checksums-${VERSION}.txt"
+          cat "checksums-${VERSION}.txt"
+          popd >/dev/null
+
+      - name: Attest SLSA build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: "release-assets/*"
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Sign release artifacts (.sigstore.json)
+        run: |
+          set -euo pipefail
+          for artifact in release-assets/*; do
+            cosign sign-blob --yes --bundle "${artifact}.sigstore.json" "${artifact}"
+          done
+
+      - name: Stage signed assets onto draft GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
+            IS_DRAFT="$(gh release view "$TAG" --repo "$GH_REPO" --json isDraft --jq '.isDraft')"
+            if [ "$IS_DRAFT" = "true" ]; then
+              gh release upload "$TAG" release-assets/* --clobber --repo "$GH_REPO"
+            else
+              echo "Immutable release $TAG is already published; skipping asset mutation."
+            fi
+          else
+            gh release create "$TAG" \
+              --repo "$GH_REPO" \
+              --draft \
+              --verify-tag \
+              --title "reasoning-dataset-lab ${TAG}" \
+              --generate-notes \
+              release-assets/*
+          fi
 
   publish:
-    needs: build
+    needs: stage-draft
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: pypi
@@ -80,22 +155,25 @@ jobs:
           name: dist
           path: dist
 
-      - uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33 # v1.14.2
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          skip-existing: true
 
-  upload:
-    needs: build
+  publish-release:
+    needs: publish
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: dist
-          path: dist
-
-      - name: Attach the wheel and the sdist
+      - name: Seal immutable GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh release upload "${{ github.ref_name }}" dist/*.whl dist/*.tar.gz
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          IS_DRAFT="$(gh release view "$TAG" --repo "$GH_REPO" --json isDraft --jq '.isDraft')"
+          if [ "$IS_DRAFT" = "true" ]; then
+            gh release edit "$TAG" --draft=false --repo "$GH_REPO"
+          fi

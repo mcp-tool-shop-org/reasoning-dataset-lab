@@ -30,11 +30,7 @@ from reasoning_dataset_lab.pilot_b.fact_tables import (
     verify_triad_against_table,
 )
 from reasoning_dataset_lab.pilot_b.ollama import (
-    DEFAULT_ROLE_MAX_NUM_CTX,
     DOCUMENTED_DEFAULT_NUM_PREDICT,
-    NUM_CTX_MARGIN_TOKENS,
-    NUM_CTX_STEP_TOKENS,
-    PROMPT_TOKEN_ESTIMATE_RULE,
     NumPredictConfig,
     NumPredictSource,
     OllamaBlindReaderAdapter,

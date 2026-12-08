@@ -16,7 +16,6 @@ from typing import Protocol, runtime_checkable
 from reasoning_dataset_lab.errors import refused_error
 from reasoning_dataset_lab.pilot_b.fact_tables import (
     DOMAIN_CATALOGUE,
-    AtomicFact,
     FactOp,
     FactTable,
     FactValue,

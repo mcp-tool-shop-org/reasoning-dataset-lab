@@ -45,7 +45,7 @@ Runs one judge at a time over `part_bakeoff_sealed/items.jsonl` without ever rea
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 import datetime
 import hashlib
@@ -70,15 +70,33 @@ from reasoning_dataset_lab.pilot_b.device import (
     normalize_judge_device,
 )
 from reasoning_dataset_lab.pilot_b.low_margin_fields import (
-    LOW_MARGIN_CANARY_FIELD_PAIRS,
     ConflictingLowMarginCanaryFieldError,
     check_low_margin_canary_conflicts as _shared_check_low_margin_canary_conflicts,
     resolve_low_margin_or_canary_field as _shared_resolve_low_margin_or_canary_field,
 )
-
+from reasoning_dataset_lab.pilot_b.run_records import (
+    OUTCOME_DRAFT_FILENAME,
+    REVERIFY_HINT_TEMPLATE,
+    SYNTHETIC_ITEM_ID_PREFIX,
+    UNVERIFIED_JUDGE_DONE_FILENAME,
+    collect_run_unverified_passes,
+    find_synthetic_in_run_dir,
+    format_unverified_or_incomplete_refusal,
+)
+from reasoning_dataset_lab.pilot_b.three_way_wording import (
+    CANARY_ROWS_SUFFIX,
+    NLI_PASS_MODES,
+    PASS_MODE_CHOICES,
+    THREE_WAY_PASS_MODES,
+    TWO_QUESTION_PASS_MODES,
+    PassMode,
+    judge_done_filename_for_pass,
+    judge_supports_pass_mode,
+    rows_filename_is_canary,
+    rows_filename_is_three_way,
+    three_way_wording,
+)
 OrderMode = Literal["AB", "BA"]
-from reasoning_dataset_lab.pilot_b.run_records import OUTCOME_DRAFT_FILENAME, REVERIFY_HINT_TEMPLATE, SYNTHETIC_ITEM_ID_PREFIX, UNVERIFIED_JUDGE_DONE_FILENAME, collect_run_unverified_passes, find_synthetic_in_run_dir, format_unverified_or_incomplete_refusal  # noqa: E501
-from reasoning_dataset_lab.pilot_b.three_way_wording import CANARY_ROWS_SUFFIX, NLI_PASS_MODES, PASS_MODE_CHOICES, THREE_WAY_PASS_MODES, TWO_QUESTION_PASS_MODES, PassMode, judge_done_filename_for_pass, judge_supports_pass_mode, rows_filename_is_canary, rows_filename_is_three_way, three_way_wording  # noqa: E501
 DoneReason = Literal["stop", "length", "abort", "error"]
 RowState = Literal["parsed", "unparseable", "length_stop", "aborted"]
 
@@ -1587,6 +1605,9 @@ class BaseJudgeAdapter:
         pass_mode: PassMode,
     ) -> ParsedJudgeReadout:
         raise NotImplementedError  # pragma: no cover
+
+
+JudgeAdapter = BaseJudgeAdapter
 
 
 def render_three_way_choice_user_content(

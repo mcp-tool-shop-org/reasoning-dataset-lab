@@ -29,16 +29,15 @@ _REPO_SRC_DIR = str(Path(__file__).resolve().parents[2] / "src")
 if _REPO_SRC_DIR not in sys.path:
     sys.path.insert(0, _REPO_SRC_DIR)
 
-from reasoning_dataset_lab.pilot_b.bakeoff_judge import (
-    BAKEOFF_JUDGE_SPECS,
+from reasoning_dataset_lab.pilot_b.bakeoff_judge import (  # noqa: E402
     SHARD_MANIFEST_INPUT_SHA_SOURCE_CANONICAL,
     SHARD_MANIFEST_INPUT_SHA_SOURCE_HF,
     SHARD_MANIFEST_INPUT_SHA_SOURCES,
     compute_prompt_sha256_by_call,
     normalize_anchor_verdict_code,
 )
-from reasoning_dataset_lab.pilot_b.bakeoff_judge import JUDGE_SPECS
-from reasoning_dataset_lab.pilot_b.run_records import (
+from reasoning_dataset_lab.pilot_b.bakeoff_judge import JUDGE_SPECS  # noqa: E402
+from reasoning_dataset_lab.pilot_b.run_records import (  # noqa: E402
     OUTCOME_DRAFT_FILENAME,
     REVERIFY_HINT_TEMPLATE,
     UNVERIFIED_JUDGE_DONE_FILENAME,
@@ -47,9 +46,8 @@ from reasoning_dataset_lab.pilot_b.run_records import (
     format_unverified_or_incomplete_refusal,
     read_excluded_incomplete_passes,
 )
-from reasoning_dataset_lab.pilot_b.three_way_wording import (
+from reasoning_dataset_lab.pilot_b.three_way_wording import (  # noqa: E402
     PASS_MODE_CHOICES,
-    THREE_WAY_PASS_MODES,
     judge_done_filename_for_pass,
     judge_supports_pass_mode,
     rows_filename_for_pass,

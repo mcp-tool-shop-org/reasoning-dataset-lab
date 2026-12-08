@@ -55,10 +55,8 @@ from reasoning_dataset_lab.pilot_b.fact_tables import (
     value_display_form,
 )
 from reasoning_dataset_lab.pilot_b.rendering import (
-    StyleIssue,
     check_rendered_material,
     check_worded_claim,
-    style_lint,
 )
 from reasoning_dataset_lab.pilot_b.unanimity import (
     ALLOWED_READER_VERDICTS,
@@ -620,11 +618,17 @@ def coerce_num_predict_config(
 def require_loopback_ollama_url(url: str) -> str:
     """Enforce interlock #140: only plain http://127.0.0.1:<port> on the loopback is permitted."""
     raw = url.strip() if isinstance(url, str) else ""
-    parsed = urlparse(raw)
+    try:
+        parsed = urlparse(raw)
+        port = parsed.port
+    except ValueError:
+        parsed = None
+        port = None
     if (
-        parsed.scheme != "http"
+        parsed is None
+        or parsed.scheme != "http"
         or parsed.hostname != LOOPBACK_HOST
-        or parsed.port is None
+        or port is None
         or parsed.username is not None
         or parsed.password is not None
     ):

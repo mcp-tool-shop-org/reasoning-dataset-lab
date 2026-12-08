@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import ast
 import hashlib
-import importlib
 import json
 import math
 from pathlib import Path
 import subprocess
 import sys
+from typing import Any
 
 import pytest
 
@@ -51,7 +51,6 @@ from reasoning_dataset_lab.pilot_b.bakeoff_judge_score import (
     verify_outputs_closed,
     wilson_interval,
 )
-from reasoning_dataset_lab.pilot_b.bakeoff_part import run_bakeoff_part_build
 
 EXAMPLE_MATERIAL_AB = (
     "1. Turbine-1 has a rated output of 120 MW.\n"

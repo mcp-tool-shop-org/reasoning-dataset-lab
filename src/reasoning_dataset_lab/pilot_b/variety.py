@@ -659,7 +659,6 @@ def _evaluate_variety_from_records(
 
         facts: list[ParsedFact] = []
         entities_seen: list[str] = []
-        interval_attr_name: str | None = None
         for line in material_text.splitlines():
             if not line.strip():
                 continue
@@ -675,8 +674,6 @@ def _evaluate_variety_from_records(
             )
             if ent and ent not in entities_seen:
                 entities_seen.append(ent)
-            if ftype == "interval" and attr:
-                interval_attr_name = attr
 
         material_entities_by_tid[tid] = tuple(entities_seen)
         for ent in dom_spec["entities"]:

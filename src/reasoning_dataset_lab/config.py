@@ -45,7 +45,7 @@ def normalize_text_bytes(raw: bytes) -> bytes:
 def _read_json_object(path: Path, *, allow_list_as_rules: bool = False) -> dict[str, Any]:
     try:
         raw = path.read_text(encoding="utf-8-sig")
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         raise usage_error(
             "CONFIG_READ_ERROR",
             f"Could not read {path}: {exc}",

@@ -9,7 +9,7 @@ import random
 from collections.abc import Sequence
 
 import aspire_si_gates
-from role_set import assemble, mock, plan, proven, puzzle, solvefirst
+from role_set import assemble, mock, plan, puzzle, solvefirst
 from role_set.generate import build as gen_build
 from role_set.generate import recipes, render, select, shortcuts, t10_variety
 

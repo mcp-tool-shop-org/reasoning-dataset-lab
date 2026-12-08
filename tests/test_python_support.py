@@ -53,20 +53,26 @@ def test_ci_runs_the_suite_on_3_15_with_the_check_name_kept_and_on_3_13_and_3_14
 
 
 def test_every_action_in_the_workflows_is_pinned_by_commit_sha_with_a_version_comment():
-    for name in ("ci.yml", "release.yml", "pages.yml"):
-        text = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
+    found = 0
+    for workflow in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+        text = workflow.read_text(encoding="utf-8")
         uses = re.findall(r"uses: (\S+)(.*)", text)
-        assert uses, name
+        assert uses, workflow.name
         for ref, rest in uses:
-            assert re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", ref), f"{name}: {ref} is not pinned by commit sha"
-            assert re.search(r"# v\d", rest), f"{name}: {ref} has no version comment"
+            found += 1
+            assert re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", ref), f"{workflow.name}: {ref} is not pinned by commit sha"
+            assert re.search(r"# v\d", rest), f"{workflow.name}: {ref} has no version comment"
+    assert found
 
 
-def test_release_workflow_runs_only_on_a_published_release():
+def test_release_workflow_runs_only_on_version_tags_and_stages_draft_first():
     text = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
     on_block = text.split("on:", 1)[1].split("concurrency:", 1)[0]
-    assert "types: [published]" in on_block
-    assert "workflow_dispatch" not in on_block and "push:" not in on_block and "pull_request" not in on_block
+    assert [line.strip() for line in on_block.strip().splitlines()] == ["push:", "tags:", '- "v*"']
+    assert "workflow_dispatch" not in on_block
+    assert "actions/attest-build-provenance@" in text
+    assert "sigstore/cosign-installer@" in text
+    assert "--draft" in text and "--draft=false" in text
 
 
 def test_the_version_is_the_same_in_pyproject_the_package_and_the_installed_distribution():

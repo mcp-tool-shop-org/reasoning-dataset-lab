@@ -573,7 +573,7 @@ def test_main_venv_sync_subprocess_failure_tail_reaches_all_three(
     assert exc_line in status["reason"] and status["exception_line"] == exc_line
     assert receipt["failure_output_tail"].splitlines()[-1] == exc_line
     assert len(receipt["failure_output_tail"].splitlines()) == 40
-    assert f"VM_REFUSAL_OUTPUT_TAIL: " in vm_log and f"VM_REFUSAL_EXCEPTION: {json.dumps(exc_line)}" in vm_log
+    assert "VM_REFUSAL_OUTPUT_TAIL: " in vm_log and f"VM_REFUSAL_EXCEPTION: {json.dumps(exc_line)}" in vm_log
 
 
 # ---------------------------------------------------------------------------------------------------------------------
