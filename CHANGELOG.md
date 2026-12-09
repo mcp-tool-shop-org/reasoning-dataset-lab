@@ -6,6 +6,12 @@ All notable changes to `reasoning-dataset-lab` are documented here. The format i
 
 ## Unreleased
 
+## [0.8.2] - 2026-12-08
+
+- chore(security): OpenSSF Wave 11 supply-chain, fuzzing, and CI hardening (#164) — SHA-pinned GitHub Actions with `persist-credentials: false`, `ruff` lint + `-W error` across CI legs, Dependabot config, `CONTRIBUTING.md`, Atheris fuzz harness + deterministic pytest fuzz corpus (`fuzz/`, `tests/test_fuzz_corpus.py`), and draft-first immutable release workflow with SHA-256 checksums, SLSA build provenance, and Cosign `.sigstore.json` signatures.
+- chore(security): add OpenSSF Scorecard workflow and OpenSSF Best Practices passing badge (#163, #165).
+- security(deps): bump transitive `filelock` to `4.3.3` in `uv.lock`, keep `uv.lock` synchronized with package version, pin `@dogfood-lab/atlas@1.28.0` and refresh `atlas/`, and stabilize `fake_offrig_mcp` deadline formatting (#159, #160, #162).
+
 ## [0.8.1] - 2026-12-01
 
 - fix(colab): harden exclude-incomplete and reverify-unverified (#104) (#156)
