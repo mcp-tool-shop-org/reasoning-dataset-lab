@@ -1,7 +1,7 @@
 """The site's npm audit gate (scripts/check-audit-allowlist.mjs, ported from brand) fails closed.
 
 Synthetic `npm audit --json` (v2) reports are judged by the real script through `node`. Allowlists in these tests are
-copies of the committed one with the expiry moved, so the tests do not rot when the real exception expires.
+built from an inline synthetic exception so the tests stay self-contained when the committed allowlist is empty.
 """
 
 from __future__ import annotations
@@ -67,15 +67,24 @@ def _allowed_report(**picomatch):
 
 
 def _allowlist(expires="2999-12-31", **changes):
-    doc = json.loads(ALLOWLIST.read_text(encoding="utf-8"))
-    entry = doc["exceptions"][0]
-    entry["expiresOn"] = expires
+    entry = {
+        "id": str(SOURCE),
+        "package": "picomatch",
+        "range": "<=4.0.7",
+        "reason": f"{GHSA} synthetic exception for audit-allowlist unit tests.",
+        "approvedBy": "mcp-tool-shop",
+        "addedOn": "2026-11-17",
+        "expiresOn": expires,
+    }
     for key, value in changes.items():
         if value is None:
             entry.pop(key)
         else:
             entry[key] = value
-    return doc
+    return {
+        "description": "Reviewed, time-boxed npm-audit exceptions (synthetic test fixture).",
+        "exceptions": [entry],
+    }
 
 
 LOCK = {"packages": {"node_modules/@astrojs/starlight": {"version": "0.42.7"}, "node_modules/picomatch": {"version": "4.0.7"}}}
@@ -308,19 +317,10 @@ def test_a_nonzero_npm_exit_with_nothing_flagged_fails(tmp_path):
     assert "Failing closed" in res.stderr
 
 
-def test_the_committed_allowlist_holds_exactly_the_one_dated_exception():
+def test_the_committed_allowlist_is_valid_and_has_no_expired_exceptions():
     doc = json.loads(ALLOWLIST.read_text(encoding="utf-8"))
     assert doc["description"].startswith("Reviewed, time-boxed npm-audit exceptions")
-    (entry,) = doc["exceptions"]
-    assert set(entry) == {"id", "package", "range", "reason", "approvedBy", "addedOn", "expiresOn"}
-    assert entry["id"] == str(SOURCE)
-    assert entry["package"] == "picomatch"
-    assert entry["range"] == "<=4.0.7"
-    assert entry["approvedBy"] == "mcp-tool-shop"
-    assert entry["addedOn"] == "2026-11-17"
-    assert entry["expiresOn"] == "2026-12-17"
-    assert entry["reason"].startswith(GHSA + " ")
-    assert "Remove this entry in the PR that bumps to a patched picomatch." in entry["reason"]
+    assert doc["exceptions"] == []
 
 
 def test_ci_runs_the_gate_in_the_site_audit_step_and_triggers_on_its_files():

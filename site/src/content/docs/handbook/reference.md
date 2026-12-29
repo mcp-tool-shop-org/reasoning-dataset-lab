@@ -18,7 +18,16 @@ sidebar:
 | `rdlab pilot-b calibrate` | Measures total `eval_count` for one operation; writes `calibration.json`. | Yes |
 | `rdlab pilot-b` | Builds the Pilot B critic test set. | Yes |
 | `rdlab pilot-b certify-values` | Certifies the generator's value sets with two blind readers. | Yes |
+| `rdlab pilot-b verify-values-manifest <manifest>` | Checks that a certification manifest certifies every current value set and that its hashes still match. | No |
 | `rdlab pilot-b compare-arms` | Compares two certification runs. | No |
+| `rdlab bakeoff-part --output-dir <dir>` | Builds the writer-only Kind-D (T10) judge bake-off part from v3-certified value sets (`--mock-writer` or `--construction anchored-two-hop` need no model). | Yes (default `writer`) |
+| `rdlab bakeoff-probe --part-dir <dir> --keys <keys.sealed.jsonl> --out <report.json>` | Runs the out-of-fold shortcut probe and role/closure class-share gates on a judge bake-off part. | No |
+| `rdlab bakeoff-lockcheck-anchors --part-dir <dir> --out <file>` | Writes a lock-check window's 50 label-blind LC-1 anchors (`rdlab-lc1-anchors-v1`) as an upload projection with a manifest. | No |
+| `rdlab bakeoff-project --part-dir <dir> --out <file>` | Writes the `{id, material, claim}` upload projection of a sealed part and its SHA-256 outside the part. | No |
+| `rdlab bakeoff-judge --output-dir <dir>` | Runs one judge over `part_bakeoff_sealed/items.jsonl` without opening `sealed_store/`, or hashes outputs into `outputs-closed.json` with `--outputs-closed`. | Yes (unless `--fake-transport` or `--outputs-closed`) |
+| `rdlab bakeoff-judge-score --judge-dir <dir> --keys <keys.sealed.jsonl> --out <summary.json> --sealed-out <stem>` | Verifies `outputs-closed.json`, joins judge rows with `keys.sealed.jsonl`, and writes sealed per-row outputs and public aggregates. | No |
+| `rdlab bakeoff-canary-tolerance --part-dir <dir> --out <json>` | Runs the 10-item canary set repeatedly on fake/CPU transport and writes the empirical maximum log-prob deviation. | No |
+| `rdlab bakeoff-logprob-mass --judge-dir <dir> --part-dir <dir>` | Verifies that summed `yes`+`no` variant probability mass meets `--threshold` (default `0.99`) for binary calls on the burned pilot part. | No |
 | `rdlab --version` | Prints the version. | No |
 
 Run `rdlab <command> --help` for every flag.
