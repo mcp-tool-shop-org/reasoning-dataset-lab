@@ -982,7 +982,7 @@ requires-dist = [
     { name = "pytest-timeout", marker = "extra == 'dev'", specifier = "==2.4.0" },
     { name = "pytest-xdist", marker = "extra == 'dev'", specifier = "==3.8.0" },
     { name = "pyyaml", specifier = "==6.0.3" },
-    { name = "role-set", specifier = "==0.3.0" },
+    { name = "role-set", specifier = "==0.4.0" },
     { name = "safetensors", marker = "extra == 'judge'", specifier = "==0.8.0" },
     { name = "torch", marker = "extra == 'judge'", specifier = "==2.14.1+cu132", index = "https://download.pytorch.org/whl/cu132", conflict = { package = "reasoning-dataset-lab", extra = "judge" } },
     { name = "transformers", marker = "extra == 'judge'", specifier = "==5.25.0" },
@@ -1102,14 +1102,14 @@ wheels = [
 
 [[package]]
 name = "role-set"
-version = "0.3.0"
+version = "0.4.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aspire-si-gates" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/7c/11/1d9a0cba5e1b9b040c2eb9788bc5b6ea9465d0f40d9f36b674a8a0fb7ecb/role_set-0.3.0.tar.gz", hash = "sha256:2ba1568fac12829350482650d505eb19bf00fa3050d2060357e4a8ad126e1534", size = 3268568, upload-time = "2026-10-29T21:20:12.516Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/f0/de/03a58caa73ca5c7b2efc26e39d872ca7c0a2804c6ef88f124699a384d115/role_set-0.4.0.tar.gz", hash = "sha256:b8b137dc0f4d7f7e2fa2185f9633c0c391e80b1957abc0345c4e138fe6f4b7ed", size = 3349201, upload-time = "2026-12-29T13:47:50.055Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/94/69/1eaf708968b5fbe958c8edd8690b80cb021ae8ea320a65430a688d75376d/role_set-0.3.0-py3-none-any.whl", hash = "sha256:982053602967a04877c4f336e52ce118db8b6f46bb1a5a943e78ed452126e39e", size = 347779, upload-time = "2026-10-29T21:20:10.819Z" },
+    { url = "https://files.pythonhosted.org/packages/3f/45/7195e7891de5f488149e6f4c0e489459b4c05bfe8b4fff037e49039513da/role_set-0.4.0-py3-none-any.whl", hash = "sha256:b749d23b96dc9bf70c2f675843f9b3195b12ed790847057cc84ba49ff6973441", size = 355444, upload-time = "2026-12-29T13:47:48.905Z" },
 ]
 
 [[package]]
