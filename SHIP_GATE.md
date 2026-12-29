@@ -36,7 +36,7 @@
 - [x] `[all]` README is current: what it does, install, usage, supported platforms + runtime versions (2026-10-29; README rewritten for 0.4.0)
 - [x] `[all]` CHANGELOG.md (Keep a Changelog format) (2026-10-29; CHANGELOG.md, Keep a Changelog; [0.4.0] added)
 - [x] `[all]` LICENSE file present and repo states support status (2026-10-29; MIT; support status in SECURITY.md)
-- [x] `[cli]` `--help` output accurate for all commands and flags (2026-10-29; every command in the handbook reference answers `--help`: map check, project fingerprint, models, variety, pilot-b, pilot-b calibrate, certify-values, compare-arms)
+- [x] `[cli]` `--help` output accurate for all commands and flags (2026-10-29; every command in the handbook reference answers `--help`: map check, project fingerprint, models, variety, pilot-b, pilot-b calibrate, pilot-b certify-values, pilot-b verify-values-manifest, pilot-b compare-arms, bakeoff-part, bakeoff-probe, bakeoff-lockcheck-anchors, bakeoff-project, bakeoff-judge, bakeoff-judge-score, bakeoff-canary-tolerance, bakeoff-logprob-mass)
 - [ ] SKIP: a command-line tool that does not delete, restart or kill anything and writes only to the output directory you name. `[cli|mcp|desktop]` Logging levels defined: silent / normal / verbose / debug — secrets redacted at all levels
 - [ ] SKIP: not an MCP server. `[mcp]` All tools documented with description + parameters
 - [ ] SKIP: covered by the handbook. `[complex]` HANDBOOK.md: daily ops, warn/critical response, recovery procedures
