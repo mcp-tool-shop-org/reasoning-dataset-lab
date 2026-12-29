@@ -9,8 +9,8 @@ export default defineConfig({
   base: '/reasoning-dataset-lab',
   integrations: [
     starlight({
-      title: 'my-package',
-      description: 'A tool by mcp-tool-shop',
+      title: 'reasoning-dataset-lab',
+      description: 'A map-first lab for datasets of puzzles, quizzes and verification items, where code proves the answer key before any model words the item.',
       disable404Route: true,
       social: [
         { icon: 'github', label: 'GitHub', href: 'https://github.com/mcp-tool-shop-org/reasoning-dataset-lab' },

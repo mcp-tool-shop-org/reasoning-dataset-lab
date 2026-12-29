@@ -12,8 +12,7 @@ on:
       - examples/**
       - docs/**
       - fuzz/**
-      - site/package*.json
-      - site/src/content/docs/handbook/pilot-b.md
+      - site/**
       - atlas/**
       - .github/workflows/**
       # The audit gate's script and its allowlist: '.github/workflows/**' does not cover them,
@@ -31,13 +30,11 @@ permissions:
   contents: read
 
 jobs:
-  # Python 3.15. The main leg: coverage with the 90% floor, the Codecov upload and the Atlas check run here once.
-  test:
+  checks:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
     permissions:
       contents: read
-      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -52,30 +49,21 @@ jobs:
 
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
+          version: "0.13.5"
           enable-cache: true
           python-version: "3.15"
 
-      - name: Install dependencies
-        run: uv sync --frozen
-
-      - name: Run pytest with coverage (floor 90%)
-        run: uv run pytest -W error -v -n auto --dist worksteal --cov=reasoning_dataset_lab --cov-report=term-missing --cov-report=xml --cov-fail-under=90
-
-      - name: Validate example map
-        run: uv run rdlab map check examples/t10-pilot-a.map.yaml
-
-      - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        with:
-          version: v11.3.1
-          use_oidc: true
-          fail_ci_if_error: false
-          disable_search: true
-          files: coverage.xml
+      - name: Python dependency audit (pip-audit)
+        run: |
+          uv export --frozen --all-extras --no-emit-project --no-hashes -o requirements-audit.txt
+          uvx --from pip-audit==2.9.0 pip-audit -r requirements-audit.txt --no-deps --disable-pip
+          rm -f requirements-audit.txt
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
+          cache: "npm"
+          cache-dependency-path: "site/package-lock.json"
 
       - name: Atlas check
         run: npx --yes @dogfood-lab/atlas@1.28.0 check
@@ -92,11 +80,16 @@ jobs:
           AUDIT_EXIT=$?
           set -e
           node ../scripts/check-audit-allowlist.mjs audit-report.json ../.github/audit-allowlist.json "$AUDIT_EXIT" package-lock.json
+          rm -f audit-report.json
 
-  # Python 3.13. Tests without coverage; a job of its own so the check named "test" keeps its name (it runs on 3.15).
-  test-py313:
+      - name: Build site
+        working-directory: site
+        run: npm run build
+
+  # Python 3.15. The main leg: coverage with the 90% floor runs here once; Codecov runs in an isolated job below.
+  test:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     permissions:
       contents: read
     steps:
@@ -106,6 +99,62 @@ jobs:
 
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
+          version: "0.13.5"
+          enable-cache: true
+          python-version: "3.15"
+
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      - name: Run pytest with coverage (floor 90%)
+        run: uv run pytest -W error -v -n auto --dist worksteal --durations=20 --timeout=180 --cov=reasoning_dataset_lab --cov-report=term-missing --cov-report=xml --cov-fail-under=90
+
+      - name: Validate example map
+        run: uv run rdlab map check examples/t10-pilot-a.map.yaml
+
+      - name: Upload coverage artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-xml
+          path: coverage.xml
+          if-no-files-found: error
+
+  # Codecov upload isolated so test jobs never hold id-token: write.
+  codecov:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coverage-xml
+
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          version: v11.3.1
+          use_oidc: true
+          fail_ci_if_error: false
+          disable_search: true
+          files: coverage.xml
+
+  # Python 3.13. Tests without coverage; a job of its own so the check named "test" keeps its name (it runs on 3.15).
+  test-py313:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          version: "0.13.5"
           enable-cache: true
           python-version: "3.13"
 
@@ -113,7 +162,7 @@ jobs:
         run: uv sync --frozen
 
       - name: Run pytest (no coverage on this leg)
-        run: uv run pytest -W error -v --no-cov -n auto --dist worksteal
+        run: uv run pytest -W error -v --no-cov -n auto --dist worksteal --durations=20 --timeout=180
 
       - name: Validate example map
         run: uv run rdlab map check examples/t10-pilot-a.map.yaml
@@ -121,7 +170,7 @@ jobs:
   # Python 3.14. Tests without coverage; a job of its own so the check named "test" keeps its name (it runs on 3.15).
   test-py314:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     permissions:
       contents: read
     steps:
@@ -131,6 +180,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
+          version: "0.13.5"
           enable-cache: true
           python-version: "3.14"
 
@@ -138,7 +188,7 @@ jobs:
         run: uv sync --frozen
 
       - name: Run pytest (no coverage on this leg)
-        run: uv run pytest -W error -v --no-cov -n auto --dist worksteal
+        run: uv run pytest -W error -v --no-cov -n auto --dist worksteal --durations=20 --timeout=180
 
       - name: Validate example map
         run: uv run rdlab map check examples/t10-pilot-a.map.yaml

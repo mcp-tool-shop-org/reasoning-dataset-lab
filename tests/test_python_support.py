@@ -37,19 +37,37 @@ def test_role_set_is_pinned_to_a_pypi_release_that_allows_current_python_and_the
 
 def test_ci_runs_the_suite_on_3_15_with_the_check_name_kept_and_on_3_13_and_3_14():
     ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert NL + "  checks:" + NL in ci
     assert NL + "  test:" + NL in ci
+    assert NL + "  codecov:" + NL in ci
     assert NL + "  test-py313:" + NL in ci
     assert NL + "  test-py314:" + NL in ci
     assert 'python-version: "3.12"' not in ci
-    test_job = ci.split(NL + "  test:" + NL, 1)[1].split(NL + "  test-py313:", 1)[0]
-    assert 'python-version: "3.15"' in test_job
-    assert "- name: Atlas check" in test_job
+    checks_job = ci.split(NL + "  checks:" + NL, 1)[1].split(NL + "  test:" + NL, 1)[0]
+    assert "- name: Atlas check" in checks_job
+    assert "- name: Audit the site's npm tree" in checks_job
+    assert "- name: Build site" in checks_job
+    test_job = ci.split(NL + "  test:" + NL, 1)[1].split(NL + "  codecov:", 1)[0]
+    test_job_code = NL.join(line for line in test_job.splitlines() if not line.lstrip().startswith("#"))
+    assert 'python-version: "3.15"' in test_job_code
+    assert "--cov-fail-under=90" in test_job_code
+    assert "id-token: write" not in test_job_code
+    assert "codecov" not in test_job_code.lower()
+    codecov_job = ci.split(NL + "  codecov:" + NL, 1)[1].split(NL + "  test-py313:", 1)[0]
+    assert "needs: test" in codecov_job
+    assert "id-token: write" in codecov_job
+    assert "codecov/codecov-action@" in codecov_job
     for leg, version in (("test-py313", "3.13"), ("test-py314", "3.14")):
         body = ci.split(NL + "  " + leg + ":" + NL, 1)[1].split(NL + "  test-py3", 1)[0]
-        assert f'python-version: "{version}"' in body
-        assert "- name: Atlas check" not in body
-        assert "codecov" not in body.lower() and "--no-cov" in body  # coverage and the upload run on the 3.15 leg only
-    assert "codecov/codecov-action@" in test_job and "--cov-fail-under=90" in test_job
+        body_code = NL.join(line for line in body.splitlines() if not line.lstrip().startswith("#"))
+        assert f'python-version: "{version}"' in body_code
+        assert "- name: Atlas check" not in body_code
+        assert "id-token: write" not in body_code
+        assert "codecov" not in body_code.lower() and "--no-cov" in body_code  # coverage and the upload run on the 3.15 leg only
+    uv_blocks = re.findall(r"uses: astral-sh/setup-uv@[0-9a-f]{40}[^\n]*\n {8}with:\n((?: {10,}[^\n]+\n)+)", ci)
+    assert len(uv_blocks) == 4
+    for block in uv_blocks:
+        assert 'version: "0.13.5"' in block
 
 
 def test_every_action_in_the_workflows_is_pinned_by_commit_sha_with_a_version_comment():
@@ -115,7 +133,13 @@ def test_the_installed_role_set_is_the_pinned_release_and_the_citations_name_the
     assert role_set.__version__ == adapter.ROLE_SET_RELEASE
     assert adapter.ROLE_SET_FULL_SHA.startswith(adapter.ROLE_SET_COMMIT)
     assert re.fullmatch(r"[0-9a-f]{40}", adapter.ROLE_SET_RELEASE_COMMIT)
+    from reasoning_dataset_lab.pilot_b.bakeoff_judge import ONEJEV_COMMIT
+
+    allowed = (adapter.ROLE_SET_COMMIT, adapter.ASPIRE_SI_GATES_COMMIT, ONEJEV_COMMIT[:7])
     # the citations name the source commit the receipts name (role-set 0.3.0's src is identical to it, see the adapter)
+    matched_count = 0
     for path in (ROOT / "src" / "reasoning_dataset_lab").rglob("*.py"):
-        for cited in re.findall(r"@([0-9a-f]{7})", path.read_text(encoding="utf-8")):
-            assert cited in (adapter.ROLE_SET_COMMIT, adapter.ASPIRE_SI_GATES_COMMIT), f"{path.name} cites {cited}"
+        for cited in re.findall(r"@([0-9a-f]{7})\b", path.read_text(encoding="utf-8")):
+            matched_count += 1
+            assert cited in allowed, f"{path.name} cites {cited}"
+    assert matched_count > 0
