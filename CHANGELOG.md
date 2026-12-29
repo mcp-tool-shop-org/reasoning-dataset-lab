@@ -6,6 +6,12 @@ All notable changes to `reasoning-dataset-lab` are documented here. The format i
 
 ## Unreleased
 
+## [0.8.3] - 2026-12-29
+
+- fix(core,cli): harden loopback HTTP handling (`ProxyHandler({})` + `_NoRedirectHandler` + strict URL/path normalization), enforce `EXPECTED_V3_REVIEW_QUEUE_SHA256`, non-empty manifest prefix, recursive judge stop-rules, expanded `FORBIDDEN_PUBLIC_SUMMARY_KEYS`, and nested/all-part sealing checks, standardize JSON stderr error contracts and expose all 4 `pilot-b` subcommands in `--help`, expand case-insensitive Bearer/OAuth/`rpa_` runtime secret scrubbers, align `vm_judges.py` constants, and pin `role-set==0.4.0` (#171).
+- chore(site,ci): clear site npm audit vulnerabilities (`css-what`, `domutils`, `postcss-selector-parser`, empty allowlist), align Starlight site metadata and WCAG 2.2 AA tokens, expand handbook reference/env docs and `SHIP_GATE.md`, harden CI (`checks` job, isolated `codecov`, pinned `uv 0.13.5`, timeouts) and `pages.yml`, and fix literal backspace citation bug in `tests/test_python_support.py` (#167, #170).
+- chore(deps): bump `transformers` from `5.19.0` to `5.25.0` clearing `GHSA-p9cj-vqc4-6qf6` (#168).
+
 ## [0.8.2] - 2026-12-08
 
 - chore(security): OpenSSF Wave 11 supply-chain, fuzzing, and CI hardening (#164) — SHA-pinned GitHub Actions with `persist-credentials: false`, `ruff` lint + `-W error` across CI legs, Dependabot config, `CONTRIBUTING.md`, Atheris fuzz harness + deterministic pytest fuzz corpus (`fuzz/`, `tests/test_fuzz_corpus.py`), and draft-first immutable release workflow with SHA-256 checksums, SLSA build provenance, and Cosign `.sigstore.json` signatures.
