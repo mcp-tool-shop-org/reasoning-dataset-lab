@@ -227,11 +227,13 @@ def test_role_set_built_item_structure_is_in_puzzle_check_structures() -> None:
 
 
 def test_pyproject_has_no_uv_override_dependencies() -> None:
+    from reasoning_dataset_lab.generators import role_set as adapter
+
     pyproject_path = Path(__file__).resolve().parents[1] / "pyproject.toml"
     text = pyproject_path.read_text(encoding="utf-8")
     assert "[tool.uv]" not in text
     assert "override-dependencies" not in text
-    assert '"role-set==0.3.0"' in text
+    assert f'"role-set=={adapter.ROLE_SET_RELEASE}"' in text
     assert '"aspire-si-gates==1.7.6"' in text
     assert "git+https://" not in text
 

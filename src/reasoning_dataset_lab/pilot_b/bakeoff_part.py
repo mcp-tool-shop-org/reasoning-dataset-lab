@@ -247,8 +247,35 @@ def verify_and_load_v3_value_sets(
     manifest_path: Path | None = None,
     review_queue_path: Path | None = None,
     expected_manifest_sha256_prefix: str = EXPECTED_V3_MANIFEST_SHA256_PREFIX,
+    expected_review_queue_sha256: str = EXPECTED_V3_REVIEW_QUEUE_SHA256,
 ) -> tuple[tuple[CertifiedValueSetSpec, ...], frozenset[str], str]:
-    """Verify the v3 manifest sha256, exclude queued digests, and return certified value sets."""
+    """Verify the v3 manifest and review-queue sha256, exclude queued digests, and return certified value sets."""
+    norm_prefix = (
+        expected_manifest_sha256_prefix.strip().lower()
+        if isinstance(expected_manifest_sha256_prefix, str)
+        else ""
+    )
+    if not norm_prefix or not all(ch in "0123456789abcdef" for ch in norm_prefix):
+        raise refused_error(
+            "BAKEOFF_INVALID_MANIFEST_SHA_PREFIX",
+            f"expected_manifest_sha256_prefix must be a non-empty hex SHA-256 prefix, got {expected_manifest_sha256_prefix!r}.",
+            f"Pass a non-empty hex SHA-256 prefix (default: {EXPECTED_V3_MANIFEST_SHA256_PREFIX!r}).",
+        )
+    norm_queue_expected = (
+        expected_review_queue_sha256.strip().lower()
+        if isinstance(expected_review_queue_sha256, str)
+        else ""
+    )
+    if (
+        len(norm_queue_expected) != 64
+        or not all(ch in "0123456789abcdef" for ch in norm_queue_expected)
+    ):
+        raise refused_error(
+            "BAKEOFF_INVALID_REVIEW_QUEUE_SHA",
+            f"expected_review_queue_sha256 must be a 64-character hex SHA-256 digest, got {expected_review_queue_sha256!r}.",
+            f"Use EXPECTED_V3_REVIEW_QUEUE_SHA256 ({EXPECTED_V3_REVIEW_QUEUE_SHA256}).",
+        )
+
     resolved_manifest = manifest_path if manifest_path is not None else default_v3_manifest_path()
     resolved_queue = review_queue_path if review_queue_path is not None else default_v3_review_queue_path()
 
@@ -267,8 +294,8 @@ def verify_and_load_v3_value_sets(
 
     manifest_bytes = resolved_manifest.read_bytes()
     manifest_sha = hashlib.sha256(manifest_bytes).hexdigest()
-    if not manifest_sha.startswith(expected_manifest_sha256_prefix.lower()) or (
-        expected_manifest_sha256_prefix == EXPECTED_V3_MANIFEST_SHA256_PREFIX
+    if not manifest_sha.startswith(norm_prefix) or (
+        norm_prefix == EXPECTED_V3_MANIFEST_SHA256_PREFIX
         and manifest_sha != EXPECTED_V3_MANIFEST_SHA256
     ):
         raise refused_error(
@@ -278,8 +305,18 @@ def verify_and_load_v3_value_sets(
             "Refuse to run when certification/v3/manifest-v3.json sha256 differs from the pinned v3 digest.",
         )
 
+    queue_bytes = resolved_queue.read_bytes()
+    queue_sha = hashlib.sha256(queue_bytes).hexdigest()
+    if queue_sha != norm_queue_expected:
+        raise refused_error(
+            "BAKEOFF_REVIEW_QUEUE_SHA_MISMATCH",
+            f"v3 review queue '{resolved_queue}' has sha256 {queue_sha}, "
+            f"expected {norm_queue_expected}.",
+            "Refuse to run when certification/v3/review_queue-v3.json sha256 differs from the pinned v3 digest.",
+        )
+
     manifest_doc = json.loads(manifest_bytes.decode("utf-8"))
-    queue_text = resolved_queue.read_text(encoding="utf-8").strip()
+    queue_text = queue_bytes.decode("utf-8").strip()
     queue_doc = [
         json.loads(line)
         for line in queue_text.splitlines()
@@ -1115,9 +1152,9 @@ def resolve_owned_ollama_halt_pid(
     Never reads `RDLAB_OLLAMA_OWNER_PID`, never queries `netstat`/`Win32_Process`, and never returns
     PID 0, PID 4, or any PID whose ancestry reaches 0 or 4.
     """
-    parsed_url = urllib.parse.urlsplit(ollama_base_url)
+    clean_base = ollama_mod.require_loopback_ollama_url(ollama_base_url)
+    parsed_url = urllib.parse.urlsplit(clean_base)
     target_port = int(parsed_url.port or 11434)
-    clean_base = ollama_base_url.rstrip("/")
 
     effective_owner_pid = int(owner_pid) if owner_pid is not None else os.getpid()
     if effective_owner_pid <= 4:
@@ -1420,7 +1457,7 @@ class GpuGuardMonitor:
         ) -> dict[str, object]:
             if self._halted:
                 self._raise_halted(self._peak_vram_mib)
-            if url.endswith("/api/pull"):
+            if ollama_mod.is_forbidden_ollama_pull_url(url):
                 raise refused_error(
                     "PILOT_B_OLLAMA_PULL_FORBIDDEN",
                     f"Auto-pull is forbidden ({method} {url}); refuse when the pinned writer digest is missing.",

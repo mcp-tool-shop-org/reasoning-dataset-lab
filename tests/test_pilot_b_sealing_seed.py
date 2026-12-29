@@ -1603,3 +1603,53 @@ def test_the_unsealed_report_records_the_render_failure_rate_and_its_ceiling(tmp
     assert report["render_failure_rate"] == 0.0
     assert report["max_render_failure_rate"] == DEFAULT_MAX_RENDER_FAILURE_RATE
     assert result["report"]["render_failure_rate"] == report["render_failure_rate"]
+
+
+def test_verify_sealed_part_refuses_nested_or_symlinked_keys_and_key_ordered_non_bakeoff_part(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import hashlib
+    import os
+    import shutil
+
+    part_dir, keys_path = _fresh(tmp_path, monkeypatch, "nested-keys-guard")
+
+    # 1. Nested subdirectory inside part_dir containing keys.sealed.jsonl must be refused via is_relative_to
+    nested_store = part_dir / "nested" / "sub"
+    nested_store.mkdir(parents=True)
+    for f in keys_path.parent.iterdir():
+        shutil.copy2(f, nested_store / f.name)
+    nested_keys = nested_store / "keys.sealed.jsonl"
+    assert _verify_code(part_dir, nested_keys) == "PILOT_B_SEALED_KEYS_IN_PUBLIC_PART"
+
+    # Optional symlink check: external symlink resolving inside part_dir must also be refused
+    ext_link_dir = tmp_path / "ext_link_store"
+    ext_link_dir.mkdir()
+    ext_link = ext_link_dir / "keys_link.jsonl"
+    symlink_created = False
+    try:
+        os.symlink(nested_keys, ext_link)
+        symlink_created = True
+    except (OSError, NotImplementedError):
+        symlink_created = False
+    if symlink_created:
+        assert _verify_code(part_dir, ext_link) == "PILOT_B_SEALED_KEYS_IN_PUBLIC_PART"
+
+    shutil.rmtree(part_dir / "nested")
+    verify_sealed_part(part_dir=part_dir, keys_sealed_path=keys_path)
+
+    # 2. Non-bakeoff (pilot_b) sealed part whose keys.sealed.jsonl rows are in triad key order must be refused
+    ordered_part, ordered_keys = _fresh(tmp_path, monkeypatch, "non-bakeoff-key-order")
+    key_rows = _jsonl(ordered_keys)
+    cycle = ("supported", "unsupported", "cannot_tell")
+    for idx, row in enumerate(key_rows):
+        row["key"] = cycle[idx % 3]
+        row["class"] = cycle[idx % 3]
+    ordered_keys.write_bytes(b"\n".join(json.dumps(r, sort_keys=True).encode("utf-8") for r in key_rows) + b"\n")
+    _edit_json(
+        ordered_part / "part.json",
+        lambda d: d.update(keys_sealed_sha256=hashlib.sha256(ordered_keys.read_bytes()).hexdigest()),
+    )
+    _rewrite_checksums(ordered_part)
+    assert _verify_code(ordered_part, ordered_keys) == "PILOT_B_ITEMS_IN_KEY_ORDER"

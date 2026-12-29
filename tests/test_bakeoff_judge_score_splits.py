@@ -507,3 +507,33 @@ def test_three_way_items_outside_dev_and_test_get_no_sealed_rows_and_are_not_cou
     (tw_dev,) = rep["dev_fit"]["three_way_pass"]
     assert tw_dev["three_way_accuracy"]["n"] == 5
     assert all(r["split"] in ("dev", "test") for r in rows)
+
+
+def test_forbidden_public_summary_keys_and_outputs_closed_hint(tmp_path: Path) -> None:
+    from reasoning_dataset_lab.pilot_b.bakeoff_judge_score import (
+        FORBIDDEN_PUBLIC_SUMMARY_KEYS,
+        _assert_public_summary_clean,
+        verify_outputs_closed,
+    )
+
+    for required_forbidden in (
+        "key",
+        "gold_label",
+        "expected_verdict",
+        "target_line",
+        "shuffle_seed",
+        "table_secret",
+        "commitment_key",
+        "item_id",
+    ):
+        assert required_forbidden in FORBIDDEN_PUBLIC_SUMMARY_KEYS
+        with pytest.raises(RdlabError) as exc_leak:
+            _assert_public_summary_clean({"outer": [{"nested": {required_forbidden: "secret"}}]})
+        assert exc_leak.value.code == "BAKEOFF_SCORE_PUBLIC_LEAK"
+
+    unclosed_dir = tmp_path / "unclosed_judge"
+    unclosed_dir.mkdir()
+    with pytest.raises(RdlabError) as exc_unclosed:
+        verify_outputs_closed(unclosed_dir)
+    assert exc_unclosed.value.code == "BAKEOFF_SCORE_OUTPUTS_NOT_CLOSED"
+    assert "--output-dir <dir> --outputs-closed" in exc_unclosed.value.hint

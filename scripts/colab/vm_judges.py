@@ -339,6 +339,8 @@ class JudgeSpec(NamedTuple):
     max_new_tokens: int
     card_snapshot_path: str
     card_snapshot_sha256: str
+    vram_halt_mib: int = DEFAULT_VRAM_HALT_MIB
+    base_card_registry_ids: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -509,7 +511,7 @@ EXPECTED_VLLM_LOCK_SHA256 = (
 VLLM_VENV_NAME = "venv-vllm"
 VLLM_PYTHON_VERSION = "3.13"
 EXPECTED_DEVICE_PY_SHA256 = (
-    "0755b739628d8f91adb696df4df90dbda78b0cfe5233fe33b54ae7987e55232d"
+    "e98d1e78cbf6f5c8c8d0adbff34a8ee756159df2adb051d48091802c7b861b4f"
 )
 PYYAML_SDIST_FILENAME = "pyyaml-6.0.3.tar.gz"
 PYYAML_SDIST_SHA256 = (
@@ -625,11 +627,15 @@ PROXY_TOKEN_RE = re.compile(
     re.IGNORECASE,
 )
 UNREDACTED_PROXY_TOKEN_RE = PROXY_TOKEN_RE
-BEARER_TOKEN_RE = re.compile(r"(Bearer\s+)(?!\[REDACTED\])[A-Za-z0-9._~+/=-]+")
+BEARER_TOKEN_RE = re.compile(
+    r"(Bearer\s+)(?!\[REDACTED\])[A-Za-z0-9._~+/=-]+",
+    re.IGNORECASE,
+)
 OAUTH_YA29_RE = re.compile(r"\bya29\.[A-Za-z0-9._-]+")
 OAUTH_REFRESH_RE = re.compile(r"\b1//[A-Za-z0-9._-]+")
 OAUTH_KV_RE = re.compile(
-    r'("?(?:access_token|refresh_token|id_token|client_secret|oauth_token)"?\s*[:=]\s*"?)(?!\[REDACTED\])[^\s"\',;}]+'
+    r'("?(?:access_token|refresh_token|id_token|client_secret|oauth_token)"?\s*[:=]\s*"?)(?!\[REDACTED\])[^\s"\',;}]+',
+    re.IGNORECASE,
 )
 JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\b")
 HF_TOKEN_RE = re.compile(
@@ -642,6 +648,7 @@ HF_ENV_RE = re.compile(
 # fine-grained personal access tokens (`github_pat_`), plus `GITHUB_TOKEN=` / `GH_TOKEN=` assignments.
 GITHUB_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_])(gh[pousr]_|github_pat_)(?!\[REDACTED\])[A-Za-z0-9_]{16,}")
 GITHUB_ENV_RE = re.compile(r"\b((?:GITHUB|GH)_TOKEN|GH_ENTERPRISE_TOKEN|GITHUB_PAT)=(?!\[REDACTED\])[^\s\"';]+")
+RUNPOD_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_])rpa_(?!\[REDACTED\])[A-Za-z0-9_]{12,}\b")
 WORD_TOKEN_RE = re.compile(r"[a-z0-9]+")
 
 TAR_ALLOWED_EXACT_FILES: frozenset[str] = frozenset(
@@ -756,6 +763,7 @@ def scrub_log_text(text: str) -> str:
     out = HF_ENV_RE.sub(r"\1=[REDACTED]", out)
     out = GITHUB_TOKEN_RE.sub(r"\1[REDACTED]", out)
     out = GITHUB_ENV_RE.sub(r"\1=[REDACTED]", out)
+    out = RUNPOD_TOKEN_RE.sub("rpa_[REDACTED]", out)
     return out
 
 
@@ -4043,6 +4051,9 @@ QWEN36_FLASHINFER_CUDA_ARCH_LIST = "12.0f"
 QWEN36_FLASHINFER_DISABLE_JIT = "1"
 QWEN36_JIT_SHIM_MARKER_ENV_VAR = "RDLAB_JIT_SHIM_MARKER_FILE"
 QWEN36_ENGINE_STOP_ENV_VAR = "RDLAB_JUDGE_ENGINE_STOP_FILE"
+JUDGE_PREBUILT_KERNELS_MISSING = "JUDGE_PREBUILT_KERNELS_MISSING"
+JUDGE_JIT_BUILD_ENTERED = "JUDGE_JIT_BUILD_ENTERED"
+JUDGE_GPU_COMPUTE_CAP_MISMATCH = "JUDGE_GPU_COMPUTE_CAP_MISMATCH"
 JUDGE_CUDA_HOME_MISSING = "JUDGE_CUDA_HOME_MISSING"
 JUDGE_JIT_SHIM_SYMLINK_FAILED = "JUDGE_JIT_SHIM_SYMLINK_FAILED"
 DEFAULT_UNIX_CUDA_HOME = Path("/usr/local/cuda")
@@ -4050,10 +4061,10 @@ JUDGE_JIT_BUILD_ENTERED_MARKER_LINE = "JUDGE_JIT_BUILD_ENTERED: runtime compilat
 QWEN36_NOTHINK_PROMPT_SUFFIX_MISMATCH = "QWEN36_NOTHINK_PROMPT_SUFFIX_MISMATCH"
 QWEN36_NOTHINK_THINK_TAG_GENERATED = "QWEN36_NOTHINK_THINK_TAG_GENERATED"
 QWEN36_NAMED_CHILD_STOP_CODES: tuple[str, ...] = (
-    "JUDGE_JIT_BUILD_ENTERED",
-    "JUDGE_PREBUILT_KERNELS_MISSING",
-    "JUDGE_CUDA_HOME_MISSING",
-    "JUDGE_GPU_COMPUTE_CAP_MISMATCH",
+    JUDGE_JIT_BUILD_ENTERED,
+    JUDGE_PREBUILT_KERNELS_MISSING,
+    JUDGE_CUDA_HOME_MISSING,
+    JUDGE_GPU_COMPUTE_CAP_MISMATCH,
     JUDGE_JIT_SHIM_SYMLINK_FAILED,
     QWEN36_NOTHINK_PROMPT_SUFFIX_MISMATCH,
     QWEN36_NOTHINK_THINK_TAG_GENERATED,
@@ -6330,8 +6341,10 @@ def verify_rig_logs_and_outputs_clean(
                 or BEARER_TOKEN_RE.search(line)
                 or OAUTH_YA29_RE.search(line)
                 or OAUTH_REFRESH_RE.search(line)
+                or OAUTH_KV_RE.search(line)
                 or JWT_RE.search(line)
                 or HF_TOKEN_RE.search(line)
+                or RUNPOD_TOKEN_RE.search(line)
             ):
                 raise RefusalError(
                     "LOG_GUARD_UNREDACTED_TOKEN",
@@ -19782,9 +19795,11 @@ NLI_JUDGE_ID = "nli-deberta-v3-large"
 ELEPHANT_JUDGE_ID = "elephant-1"
 D3_JUDGE_ID = "d3"
 D3_REVISION = "62f07e54c6c3a5ff5f695107377edc43e1a86ea8"
+D3_VRAM_HALT_MIB = 68_000
 QWEN36_JUDGE_ID = "qwen3.6-35b-a3b"
 QWEN36_REPO_ID = "Qwen/Qwen3.6-35B-A3B"
 QWEN36_REVISION = "345d467b117d1fd5eda9b879a5988de9ae5f47a7"
+QWEN36_VRAM_HALT_MIB = 92_000
 QWEN36_DEFAULT_MAX_NEW_TOKENS = 4096
 QWEN36_MAX_NEW_TOKENS_ENV_VAR = "RDLAB_QWEN36_MAX_NEW_TOKENS"
 QWEN36_SEED_VARIANT_ENV_VAR = "RDLAB_QWEN36_SEED_VARIANT"
@@ -19796,14 +19811,21 @@ QWEN36_ARMS_DIRNAME = "arms"
 QWEN36_ARMS_JOB_FILENAME = "qwen36_arms_job.json"
 QWEN36_ARMS_WALL_DEADLINE_EPOCH_ENV_VAR = "RDLAB_QWEN36_ARMS_WALL_DEADLINE_EPOCH"
 QWEN36_ARMS_STOP_FILE_ENV_VAR = "RDLAB_QWEN36_ARMS_STOP_FILE"
-QWEN36_DEFAULT_ARM = "thinking"
+QWEN36_THINKING_ARM = "thinking"
+QWEN36_NOTHINK_GREEDY_ARM = "nothink-greedy"
+QWEN36_NOTHINK_CARD_ARM = "nothink-card"
+QWEN36_NOTHINK_MATCHED_ARM = "nothink-matched"
+QWEN36_DEFAULT_ARM = QWEN36_THINKING_ARM
 QWEN36_VALID_ARMS: tuple[str, ...] = (
-    "thinking",
-    "nothink-greedy",
-    "nothink-card",
-    "nothink-matched",
+    QWEN36_THINKING_ARM,
+    QWEN36_NOTHINK_GREEDY_ARM,
+    QWEN36_NOTHINK_CARD_ARM,
+    QWEN36_NOTHINK_MATCHED_ARM,
 )
-QWEN36_REPEATABLE_ARMS: tuple[str, ...] = ("nothink-card", "nothink-matched")
+QWEN36_REPEATABLE_ARMS: tuple[str, ...] = (
+    QWEN36_NOTHINK_CARD_ARM,
+    QWEN36_NOTHINK_MATCHED_ARM,
+)
 QWEN36_REPEATS_ENV_VAR = "RDLAB_QWEN36_REPEATS"
 QWEN36_CANARY_CALLS_ENV_VAR = "RDLAB_QWEN36_CANARY_CALLS"
 # d3-mini's gate SHA is the reviewed bd0090dd. d3-flash's is its own pin: its eight remote-code files are byte-identical
@@ -19853,6 +19875,8 @@ D5C_JUDGE_SPECS: dict[str, JudgeSpec] = dict(
             max_new_tokens=1,
             card_snapshot_path="cards/vllm-sr_d3.md",
             card_snapshot_sha256="b8167cec1991daf0a1fa7f504a455a92d3564cb6bcb08a43d918cdfdc38bee05",
+            vram_halt_mib=D3_VRAM_HALT_MIB,
+            base_card_registry_ids=("qwen3.8-27b-card",),
         ),
         NLI_JUDGE_ID: JudgeSpec(
             judge_id=NLI_JUDGE_ID,
@@ -19901,6 +19925,7 @@ D5C_JUDGE_SPECS: dict[str, JudgeSpec] = dict(
             max_new_tokens=QWEN36_DEFAULT_MAX_NEW_TOKENS,
             card_snapshot_path="cards/Qwen_Qwen3.6-35B-A3B.md",
             card_snapshot_sha256="c4ddaa065649ff6352648f64747a16eda31726f3e34add94ce04abb461c77b75",
+            vram_halt_mib=QWEN36_VRAM_HALT_MIB,
         ),
     }
 )

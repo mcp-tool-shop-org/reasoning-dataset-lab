@@ -136,7 +136,7 @@ RUNPOD_LAUNCH_TIMEOUT_SECONDS="${RDLAB_OFFRIG_LAUNCH_TIMEOUT_SECONDS:-$(( RUNPOD
 EXPECTED_JUDGE_LOCK_SHA256="608f56ab8eae6852718438366ff0ce74ef6aafb66db75faef034ae0bb5bdcf10"
 EXPECTED_D3_LOCK_SHA256="08801f9ac5e3cfb14ce819b051aeef388bea3e564e7b99bddc10d91537ab78e2"
 EXPECTED_VLLM_LOCK_SHA256="d905b7ec43e45643ab2788730bda1290b9ea6e01f85f87596c41a436e247990b"
-EXPECTED_DEVICE_PY_SHA256="0755b739628d8f91adb696df4df90dbda78b0cfe5233fe33b54ae7987e55232d"
+EXPECTED_DEVICE_PY_SHA256="e98d1e78cbf6f5c8c8d0adbff34a8ee756159df2adb051d48091802c7b861b4f"
 EXPECTED_UV_VERSION="0.13.5"
 
 # --- Per-verb colab CLI bounds, escalation graces, and cap cleanup reserve ---
@@ -1478,7 +1478,8 @@ fi
 scrub_stream() {
   sed -E \
     -e 's/colab-runtime-proxy-token=[^ "'"'"'&;,)\]}]+/colab-runtime-proxy-token=[REDACTED]/g' \
-    -e 's/(Bearer[[:space:]]+)[A-Za-z0-9._~+\/=-]+/\1[REDACTED]/g' \
+    -e 's/([Bb][Ee][Aa][Rr][Ee][Rr][[:space:]]+)[A-Za-z0-9._~+\/=-]+/\1[REDACTED]/g' \
+    -e 's/(["'"'"']?([Aa][Cc][Cc][Ee][Ss][Ss]_[Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh]_[Tt][Oo][Kk][Ee][Nn]|[Ii][Dd]_[Tt][Oo][Kk][Ee][Nn]|[Cc][Ll][Ii][Ee][Nn][Tt]_[Ss][Ee][Cc][Rr][Ee][Tt]|[Oo][Aa][Uu][Tt][Hh]_[Tt][Oo][Kk][Ee][Nn])["'"'"']?[[:space:]]*[:=][[:space:]]*["'"'"']?)[^ "'"'"',;}]+/\1[REDACTED]/g' \
     -e 's/ya29\.[A-Za-z0-9._-]+/[REDACTED_OAUTH_TOKEN]/g' \
     -e 's/1\/\/[A-Za-z0-9._-]+/[REDACTED_OAUTH_TOKEN]/g' \
     -e 's/eyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/[REDACTED_JWT]/g' \
@@ -1487,7 +1488,8 @@ scrub_stream() {
     -e 's/__RDLAB_HF_SAFE_(home|cache|low|match)__/hf_\1/g' \
     -e 's/(HF_TOKEN(_[A-Za-z0-9_]+)?|HUGGING_FACE_HUB_TOKEN)=[^ "'"'"';]+/\1=[REDACTED]/g' \
     -e 's/(^|[^A-Za-z0-9_])(gh[pousr]_|github_pat_)[A-Za-z0-9_]{16,}/\1\2[REDACTED]/g' \
-    -e 's/((GITHUB|GH)_TOKEN|GH_ENTERPRISE_TOKEN|GITHUB_PAT)=[^ "'"'"';]+/\1=[REDACTED]/g'
+    -e 's/((GITHUB|GH)_TOKEN|GH_ENTERPRISE_TOKEN|GITHUB_PAT)=[^ "'"'"';]+/\1=[REDACTED]/g' \
+    -e 's/(^|[^A-Za-z0-9_])rpa_[A-Za-z0-9_]{12,}/\1rpa_[REDACTED]/g'
 }
 
 STAGE_DIR="$OUT_DIR/stage"

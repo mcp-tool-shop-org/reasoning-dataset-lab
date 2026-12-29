@@ -805,7 +805,9 @@ def test_part_d_ollama_transport_verdict_parsing_and_properties(
     assert r_unload.to_dict()["keep_alive"] == 0
     assert len(reader.unload_records) == 1
 
-    # 4. default_ollama_http_transport with mocked urllib.request.urlopen
+    # 4. default_ollama_http_transport with mocked _LOOPBACK_OPENER.open
+    import reasoning_dataset_lab.pilot_b.ollama as ollama_mod
+
     class _FakeResp:
         def __init__(self, payload: bytes) -> None:
             self._buf = io.BytesIO(payload)
@@ -820,8 +822,8 @@ def test_part_d_ollama_transport_verdict_parsing_and_properties(
             pass
 
     monkeypatch.setattr(
-        urllib.request,
-        "urlopen",
+        ollama_mod._LOOPBACK_OPENER,
+        "open",
         lambda req, timeout=600: _FakeResp(b'{"models": []}'),
     )
     res_ok = default_ollama_http_transport(
@@ -830,8 +832,8 @@ def test_part_d_ollama_transport_verdict_parsing_and_properties(
     assert res_ok == {"models": []}
 
     monkeypatch.setattr(
-        urllib.request,
-        "urlopen",
+        ollama_mod._LOOPBACK_OPENER,
+        "open",
         lambda req, timeout=600: _FakeResp(b"not-json"),
     )
     with pytest.raises(RdlabError) as exc_bad_json:
@@ -839,8 +841,8 @@ def test_part_d_ollama_transport_verdict_parsing_and_properties(
     assert exc_bad_json.value.code == "PILOT_B_OLLAMA_INVALID_JSON"
 
     monkeypatch.setattr(
-        urllib.request,
-        "urlopen",
+        ollama_mod._LOOPBACK_OPENER,
+        "open",
         lambda req, timeout=600: _FakeResp(b"[1, 2, 3]"),
     )
     with pytest.raises(RdlabError) as exc_non_obj:
@@ -850,7 +852,7 @@ def test_part_d_ollama_transport_verdict_parsing_and_properties(
     def _raise_url_err(req: object, timeout: int = 600) -> object:
         raise urllib.error.URLError("connection refused")
 
-    monkeypatch.setattr(urllib.request, "urlopen", _raise_url_err)
+    monkeypatch.setattr(ollama_mod._LOOPBACK_OPENER, "open", _raise_url_err)
     with pytest.raises(RdlabError) as exc_http_err:
         default_ollama_http_transport("GET", "http://127.0.0.1:11434/api/tags", None)
     assert exc_http_err.value.code == "PILOT_B_OLLAMA_HTTP_ERROR"
@@ -2131,3 +2133,199 @@ def test_calibration_refuses_a_think_setting_that_differs_from_the_pin() -> None
             http_transport=transport,
         )
     assert on.value.code == "PILOT_B_CALIBRATE_THINK_MISMATCH"
+
+
+def test_loopback_url_validation_rejects_schemes_userinfo_port_zero_query_fragment_and_pull(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import io
+    import urllib.error
+    import urllib.request
+
+    from reasoning_dataset_lab.pilot_b.ollama import (
+        default_ollama_http_transport,
+        is_forbidden_ollama_pull_url,
+        normalize_ollama_url_path,
+        require_loopback_ollama_url,
+    )
+
+    assert require_loopback_ollama_url("http://127.0.0.1:11434/") == "http://127.0.0.1:11434"
+    assert (
+        require_loopback_ollama_url("http://127.0.0.1:11434/api/tags", allow_endpoint_path=True)
+        == "http://127.0.0.1:11434/api/tags"
+    )
+    assert normalize_ollama_url_path("/api/%2570ull/") == "/api/pull"
+    assert normalize_ollama_url_path("api/tags") == "/api/tags"
+    assert normalize_ollama_url_path("%252525api/tags") == "/%api/tags"
+    assert is_forbidden_ollama_pull_url("http://127.0.0.1:11434/api/v1/../%70ull")
+    assert is_forbidden_ollama_pull_url("http://127.0.0.1:11434/api\\pull")
+    assert not is_forbidden_ollama_pull_url(123)  # type: ignore[arg-type]
+
+    from reasoning_dataset_lab.pilot_b.models_and_build import _default_fetch_ollama_manifest
+
+    for bad_tag in ("qwen3.6:35b?foo=1", "qwen3.6:35b#frag"):
+        with pytest.raises(RdlabError) as exc_reg_tag:
+            _default_fetch_ollama_manifest(bad_tag)
+        assert exc_reg_tag.value.code == "PILOT_B_LIVE_REGISTRY_ERROR"
+
+    class _RegResp:
+        headers = {"Content-Type": "application/json"}
+
+        def read(self) -> bytes:
+            return b'{"layers": []}'
+
+        def __enter__(self) -> _RegResp:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return
+
+    monkeypatch.setattr(urllib.request, "urlopen", lambda _req, timeout=15: _RegResp())
+    raw_b, hdrs = _default_fetch_ollama_manifest("qwen3.6")
+    assert raw_b == b'{"layers": []}' and hdrs["content-type"] == "application/json"
+
+    def _raise_http_404(req: urllib.request.Request, timeout: int = 15) -> object:
+        raise urllib.error.HTTPError(req.full_url, 404, "Not Found", hdrs=None, fp=io.BytesIO(b""))  # type: ignore[arg-type]
+
+    monkeypatch.setattr(urllib.request, "urlopen", _raise_http_404)
+    with pytest.raises(RdlabError) as exc_404:
+        _default_fetch_ollama_manifest("qwen3.6:35b")
+    assert exc_404.value.code == "PILOT_B_LIVE_REGISTRY_ERROR"
+
+    for bad_url in (
+        "",
+        "   ",
+        "file:///etc/passwd",
+        "file://127.0.0.1:11434/api/tags",
+        "ftp://127.0.0.1:11434",
+        "https://127.0.0.1:11434",
+        "http://user:secret@127.0.0.1:11434",
+        "http://user@127.0.0.1:11434",
+        "http://@127.0.0.1:11434",
+        "http://:@127.0.0.1:11434",
+        "http://127.0.0.1:0",
+        "http://127.0.0.1:65536",
+        "http://127.0.0.1:11434?model=qwen",
+        "http://127.0.0.1:11434#frag",
+        "http://127.0.0.1:11434;param=1",
+        "http://127.0.0.1:11434/subpath",
+        "http://127.0.0.1:11434/api\\tags",
+        "http://127.0.0.1:11434/api/tags\r\nX-Injected: 1",
+    ):
+        with pytest.raises(RdlabError) as exc_bad:
+            require_loopback_ollama_url(bad_url)
+        assert exc_bad.value.code == "PILOT_B_NON_LOOPBACK_URL", bad_url
+
+    for bad_ep in (
+        "http://127.0.0.1:11434/api/tags?x=1",
+        "http://127.0.0.1:11434/api/tags#frag",
+        "http://127.0.0.1:11434/api/../api/tags",
+        "http://127.0.0.1:11434/api/./tags",
+    ):
+        with pytest.raises(RdlabError) as exc_ep:
+            default_ollama_http_transport("GET", bad_ep, None)
+        assert exc_ep.value.code == "PILOT_B_NON_LOOPBACK_URL", bad_ep
+
+    for pull_url in (
+        "http://127.0.0.1:11434/api/pull",
+        "http://127.0.0.1:11434/api//pull/",
+        "http://127.0.0.1:11434/api/%70ull",
+        "http://127.0.0.1:11434/api/%2570ull",
+        "http://127.0.0.1:11434/api/v1/../pull",
+        "http://127.0.0.1:11434/api/pull/sub",
+    ):
+        with pytest.raises(RdlabError) as exc_pull:
+            default_ollama_http_transport("POST", pull_url, {"name": "qwen3.6:35b"})
+        assert exc_pull.value.code == "PILOT_B_OLLAMA_PULL_FORBIDDEN", pull_url
+
+
+def test_loopback_transport_ignores_proxy_env_and_refuses_redirects_cleanly_under_w_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import gc
+    import http.server
+    import threading
+    import warnings
+
+    from reasoning_dataset_lab.pilot_b.ollama import default_ollama_http_transport
+
+    proxy_hits: list[str] = []
+    target_hits: list[str] = []
+
+    class _ProxyTrapHandler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            proxy_hits.append(self.path)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b'{"proxied": true}')
+
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+            return
+
+    class _LoopbackHandler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            target_hits.append(self.path)
+            if self.path.startswith("/redirect/"):
+                code = int(self.path.rsplit("/", 1)[1])
+                self.send_response(code)
+                if code != 308:
+                    self.send_header("Location", "http://169.254.169.254/latest/meta-data/")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            if self.path == "/error500":
+                body = b'{"error": "boom"}'
+                self.send_response(500)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            body = b'{"models": []}'
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+            return
+
+    proxy_srv = http.server.HTTPServer(("127.0.0.1", 0), _ProxyTrapHandler)
+    loop_srv = http.server.HTTPServer(("127.0.0.1", 0), _LoopbackHandler)
+    t_proxy = threading.Thread(target=proxy_srv.serve_forever, daemon=True)
+    t_loop = threading.Thread(target=loop_srv.serve_forever, daemon=True)
+    t_proxy.start()
+    t_loop.start()
+    try:
+        proxy_addr = f"http://127.0.0.1:{proxy_srv.server_port}"
+        for env_key in ("HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"):
+            monkeypatch.setenv(env_key, proxy_addr)
+        monkeypatch.delenv("NO_PROXY", raising=False)
+        monkeypatch.delenv("no_proxy", raising=False)
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", ResourceWarning)
+            base = f"http://127.0.0.1:{loop_srv.server_port}"
+            resp = default_ollama_http_transport("GET", f"{base}/api/tags", None)
+            assert resp == {"models": []}
+            assert proxy_hits == []
+            assert target_hits == ["/api/tags"]
+
+            for status_code in (301, 302, 303, 307, 308):
+                with pytest.raises(RdlabError) as exc_redir:
+                    default_ollama_http_transport("GET", f"{base}/redirect/{status_code}", None)
+                assert exc_redir.value.code == "PILOT_B_OLLAMA_REDIRECT_REFUSED"
+                assert str(status_code) in exc_redir.value.message
+
+            with pytest.raises(RdlabError) as exc_500:
+                default_ollama_http_transport("GET", f"{base}/error500", None)
+            assert exc_500.value.code == "PILOT_B_OLLAMA_HTTP_ERROR"
+            gc.collect()
+            assert proxy_hits == []
+    finally:
+        loop_srv.shutdown()
+        loop_srv.server_close()
+        proxy_srv.shutdown()
+        proxy_srv.server_close()

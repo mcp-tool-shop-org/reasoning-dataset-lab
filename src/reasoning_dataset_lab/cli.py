@@ -20,6 +20,7 @@ from reasoning_dataset_lab.errors import (
     EXIT_CLEAN,
     EXIT_REFUSED,
     RdlabError,
+    refused_error,
     usage_error,
 )
 from reasoning_dataset_lab.map import check_map_file
@@ -55,6 +56,7 @@ from reasoning_dataset_lab.pilot_b.lockcheck_anchors import build_lc1_anchor_ite
 from reasoning_dataset_lab.pilot_b.three_way_wording import PASS_MODE_CHOICES
 from reasoning_dataset_lab.pilot_b.bakeoff_judge import (
     DEFAULT_TORCH_DTYPE,
+    JUDGE_SPECS,
     check_bakeoff_logprob_mass,
     close_bakeoff_outputs,
     measure_canary_tolerance,
@@ -263,11 +265,33 @@ def _build_parser() -> _StructuredArgumentParser:
         default="http://127.0.0.1:11434",
         help="Loopback Ollama HTTP endpoint (default: http://127.0.0.1:11434).",
     )
+    pb_sub = pb_parser.add_subparsers(
+        title="subcommands",
+        dest="pilot_b_command",
+        required=False,
+        metavar="{calibrate,certify-values,verify-values-manifest,compare-arms}",
+    )
+    pb_sub.add_parser(
+        "calibrate",
+        help="Run a Pilot B eval_count and thinking_words calibration measurement for a single operation.",
+    )
+    pb_sub.add_parser(
+        "certify-values",
+        help="Certify catalogue value sets with local reader families and write manifest + review queue.",
+    )
+    pb_sub.add_parser(
+        "verify-values-manifest",
+        help="Verify that a certification manifest covers all current value sets and matches registry hashes.",
+    )
+    pb_sub.add_parser(
+        "compare-arms",
+        help="Compare a parent certification manifest and an addendum manifest for a reader family.",
+    )
 
     # rdlab variety <build-dir> [--json] [--audit-sample N --seed S]
     var_parser = subparsers.add_parser(
         "variety",
-        help="Compute the deterministic DESIGN.md §11c (Amendment 1) variety report for a Pilot B build.",
+        help="Compute the deterministic variety report for a Pilot B build.",
     )
     var_parser.add_argument(
         "build_dir",
@@ -528,7 +552,7 @@ def _build_parser() -> _StructuredArgumentParser:
         dest="judge",
         type=str,
         default=None,
-        help="Judge identifier (mu-judge, nemotron-3-nano-4b, d3-mini, granite-guardian-4.1-8b, flow-judge-v0.1).",
+        help=f"Judge identifier ({', '.join(sorted(JUDGE_SPECS))}).",
     )
     bj_parser.add_argument(
         "--schedule-seed",
@@ -780,7 +804,7 @@ def _build_parser() -> _StructuredArgumentParser:
         "--part-dir",
         dest="part_dir",
         type=Path,
-        default=None,
+        required=True,
         help="Required: the burned pilot's sealed part directory (part.json and checksums.txt, checked against the pinned SHA-256).",
     )
 
@@ -1087,14 +1111,20 @@ def _run_verify_values_manifest(argv: Sequence[str]) -> int:
     problems = value_certification.verify_manifest(
         manifest, licence_registry_path=args.licence_registry
     )
-    for problem in problems:
-        print(problem, file=sys.stderr)
     print(
         json.dumps(
             {"manifest": str(args.manifest), "problems": len(problems)}, indent=2
         )
     )
-    return EXIT_REFUSED if problems else EXIT_CLEAN
+    if problems:
+        err = refused_error(
+            "PILOT_B_VALUES_MANIFEST_INVALID",
+            f"Certification manifest '{args.manifest}' failed verification ({len(problems)} problem(s)): {'; '.join(problems)}",
+            "Re-run 'rdlab pilot-b certify-values' or pass the matching --licence-registry.",
+        )
+        print(err.to_json(), file=sys.stderr)
+        return EXIT_REFUSED
+    return EXIT_CLEAN
 
 
 def _run_compare_arms(argv: Sequence[str]) -> int:
@@ -1290,11 +1320,15 @@ def run_cli(argv: Sequence[str] | None = None) -> int:
                 print(json.dumps(var_rep, indent=2))
             else:
                 print(format_variety_report_text(var_rep))
-            return (
-                EXIT_REFUSED
-                if var_rep.get("gate_status") == "fail" or var_rep.get("leak")
-                else EXIT_CLEAN
-            )
+            if var_rep.get("gate_status") == "fail" or var_rep.get("leak"):
+                err = refused_error(
+                    "PILOT_B_VARIETY_GATE_FAILED",
+                    f"Variety gate failed for '{args.build_dir}' (gate_status={var_rep.get('gate_status')!r}, leaks={len(var_rep.get('leak') or ())}).",
+                    "Inspect the variety report on stdout for failing bounds or feature leaks.",
+                )
+                print(err.to_json(), file=sys.stderr)
+                return EXIT_REFUSED
+            return EXIT_CLEAN
 
         if args.command == "bakeoff-part":
             triad_count = (
@@ -1332,7 +1366,15 @@ def run_cli(argv: Sequence[str] | None = None) -> int:
                 out_path=args.out_path,
             )
             print(json.dumps(probe_rep, indent=2))
-            return EXIT_CLEAN if probe_rep.get("passed") else EXIT_REFUSED
+            if not probe_rep.get("passed"):
+                err = refused_error(
+                    "BAKEOFF_PROBE_GATE_FAILED",
+                    f"Shortcut probe gate failed for '{args.part_dir}' (gate_1_oof_passed={probe_rep.get('gate_1_oof_passed')}, gate_2_shares_passed={probe_rep.get('gate_2_shares_passed')}).",
+                    f"Inspect '{args.out_path}' for shortcut probe diagnostics before running judges.",
+                )
+                print(err.to_json(), file=sys.stderr)
+                return EXIT_REFUSED
+            return EXIT_CLEAN
 
         if args.command == "bakeoff-lockcheck-anchors":
             anc_rep = build_lc1_anchor_items(
@@ -1440,6 +1482,14 @@ def run_cli(argv: Sequence[str] | None = None) -> int:
     except RdlabError as err:
         print(err.to_json(), file=sys.stderr)
         return err.exit_code
+    except OSError as exc:
+        os_err = usage_error(
+            "CLI_IO_ERROR",
+            f"File or I/O error: {exc}",
+            "Check that all input and output paths exist and are accessible.",
+        )
+        print(os_err.to_json(), file=sys.stderr)
+        return os_err.exit_code
 
 
 def main() -> None:

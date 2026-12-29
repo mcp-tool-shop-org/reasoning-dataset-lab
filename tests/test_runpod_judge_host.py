@@ -393,6 +393,14 @@ def test_colab_dry_run_unchanged_against_base_commit(
         shutil.copytree(clean_repo_root / "src", base_repo / "src", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
         shutil.copytree(clean_repo_root / "scripts" / "colab", base_repo / "scripts" / "colab", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
         (base_repo / "scripts" / "colab" / "launch_judges.sh").write_bytes(base_bytes)
+        base_device_proc = subprocess.run(
+            ["git", "-C", str(REPO_ROOT), "show", "599276bb:src/reasoning_dataset_lab/pilot_b/device.py"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            check=False,
+        )
+        if base_device_proc.returncode == 0:
+            (base_repo / "src" / "reasoning_dataset_lab" / "pilot_b" / "device.py").write_bytes(base_device_proc.stdout)
         _init_clean_git_repo(base_repo)
 
     items_path, part_dir = _make_synthetic_items_with_part(tmp_path / "data")
@@ -428,6 +436,11 @@ def test_colab_dry_run_unchanged_against_base_commit(
         s = _re.sub(r"RDLAB_KIT_HEAD_SHA=[0-9a-f]{40}", "RDLAB_KIT_HEAD_SHA=<SHA>", s)
         s = _re.sub(r"RDLAB_KIT_VM_JUDGES_PY_SHA256=[0-9a-f]{64}", "RDLAB_KIT_VM_JUDGES_PY_SHA256=<VM_PY_SHA>", s)
         s = _re.sub(r"RDLAB_KIT_LAUNCH_JUDGES_SH_SHA256=[0-9a-f]{64}", "RDLAB_KIT_LAUNCH_JUDGES_SH_SHA256=<SH_SHA>", s)
+        s = _re.sub(
+            r"RDLAB_DEVICE_PY_SHA256=[0-9a-f]{64}",
+            "RDLAB_DEVICE_PY_SHA256=0755b739628d8f91adb696df4df90dbda78b0cfe5233fe33b54ae7987e55232d",
+            s,
+        )
         return s
 
     def _norm_stderr(txt: str) -> str:

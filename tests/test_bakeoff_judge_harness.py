@@ -1729,6 +1729,50 @@ def test_tl_item6_scoring_fits_dev_only_and_reports_test_only_never_pooled(tmp_p
     assert dev_mu["accuracy"]["point"] == pytest.approx(1.0, abs=1e-6)
 
 
+def test_input_row_stop_rule_recursively_rejects_nested_forbidden_keys(tmp_path: Path) -> None:
+    from reasoning_dataset_lab.pilot_b.bakeoff_judge import (
+        _check_input_row_stop_rule,
+        _scrub_device_error_text,
+        load_judge_items,
+    )
+
+    # Standard sealed part row with valid opaque top-level triad_id and clean messages list passes
+    clean_row = {
+        "id": "item-001",
+        "triad_id": "triad-0123456789abcdef",
+        "trait": "T10",
+        "kind": "D",
+        "proof_basis": "proved",
+        "material": "1. Unit Alpha has 12 blades.",
+        "claim": "Unit Alpha has 12 blades.",
+        "messages": [{"role": "user", "content": "Material (open):\n1. Unit Alpha has 12 blades."}],
+    }
+    assert _check_input_row_stop_rule(clean_row, line_no=1) == ("triad-0123456789abcdef",)
+
+    # Nested dict, list-of-dicts, and deeply nested list carrying forbidden keys or nested triad_id must be refused
+    for bad_nested in (
+        {"id": "1", "material": "m", "claim": "c", "meta": {"key": "supported"}},
+        {"id": "1", "material": "m", "claim": "c", "messages": [{"role": "user", "gold_label": "yes"}]},
+        {"id": "1", "material": "m", "claim": "c", "extra": [[{"shuffle_seed": 12345}]]},
+        {"id": "1", "material": "m", "claim": "c", "nested": {"triad_id": "T10-D-power-001-triad"}},
+    ):
+        items_file = tmp_path / "nested_leak_items.jsonl"
+        items_file.write_text(json.dumps(bad_nested) + "\n", encoding="utf-8", newline="\n")
+        with pytest.raises(RdlabError) as exc_nested:
+            load_judge_items(items_file)
+        assert exc_nested.value.code == "BAKEOFF_JUDGE_FORBIDDEN_INPUT_FIELD"
+
+    # Verify _scrub_device_error_text scrubs case-insensitive Bearer/OAuth KV and RunPod rpa_ fake tokens
+    fake_rpa = "rpa_" + "FAKE0000TEST1234"
+    fake_bearer = "bearer " + "FakeBearerTok987654"
+    fake_oauth = "ACCESS_TOKEN=" + "FakeOauthVal123456"
+    scrubbed = _scrub_device_error_text(f"{fake_bearer} {fake_oauth} key={fake_rpa}")
+    assert "FakeBearerTok987654" not in scrubbed
+    assert "FakeOauthVal123456" not in scrubbed
+    assert "FAKE0000TEST1234" not in scrubbed
+
+
+
 
 
 

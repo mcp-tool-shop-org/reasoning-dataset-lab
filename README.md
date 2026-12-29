@@ -64,7 +64,7 @@ sealed until the judging is over.
 rdlab bakeoff-part --output-dir <dir> ...      # build a sealed test part from certified value sets
 rdlab bakeoff-probe --part-dir <dir> ...       # fail the part if its answers can be guessed from surface features
 rdlab bakeoff-judge --part-dir <dir> ...       # run one judge without opening the sealed keys
-rdlab bakeoff-judge-score --judge-dir <dir>    # only now join the judge's rows with the keys
+rdlab bakeoff-judge-score --judge-dir <dir> --keys <keys.sealed.jsonl> --out <summary.json> --sealed-out <sealed-stem>  # only now join the judge's rows with the keys
 ```
 
 Winner selection follows the pre-registration exactly, with no lenient fallbacks. `scripts/colab/launch_judges.sh` runs

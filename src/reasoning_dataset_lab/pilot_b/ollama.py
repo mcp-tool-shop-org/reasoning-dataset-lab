@@ -39,14 +39,15 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import posixpath
 import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar, Literal
-from urllib.parse import urlparse
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, NoReturn
+from urllib.parse import unquote, urlparse
 
 from reasoning_dataset_lab.errors import refused_error, usage_error
 from reasoning_dataset_lab.pilot_b.fact_tables import (
@@ -615,9 +616,107 @@ def coerce_num_predict_config(
     return resolve_num_predict_config(config_data=val, config_path=config_path)
 
 
-def require_loopback_ollama_url(url: str) -> str:
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Refuse all 3xx HTTP redirects on loopback Ollama calls and close the response stream cleanly."""
+
+    def _refuse(
+        self,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        headers: Any,
+    ) -> NoReturn:
+        location = ""
+        if headers is not None and hasattr(headers, "get"):
+            location = str(headers.get("Location") or headers.get("URI") or "").strip()
+        if fp is not None and hasattr(fp, "close"):
+            try:
+                fp.close()
+            except OSError:
+                pass
+        loc_suffix = f" -> {location!r}" if location else ""
+        raise refused_error(
+            "PILOT_B_OLLAMA_REDIRECT_REFUSED",
+            f"REFUSED: Loopback Ollama endpoint returned HTTP {code} redirect ({req.get_method()} {req.full_url}{loc_suffix}).",
+            "Connect directly to a local loopback Ollama server on 127.0.0.1 without HTTP redirects.",
+        )
+
+    def redirect_request(  # type: ignore[override]
+        self,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        self._refuse(req, fp, code, headers)
+
+    def http_error_302(
+        self,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+    ) -> Any:
+        self._refuse(req, fp, code, headers)
+
+    http_error_301 = http_error_302
+    http_error_303 = http_error_302
+    http_error_307 = http_error_302
+    http_error_308 = http_error_302
+
+
+_LOOPBACK_OPENER: urllib.request.OpenerDirector = urllib.request.build_opener(
+    urllib.request.ProxyHandler({}),
+    _NoRedirectHandler(),
+)
+
+
+def normalize_ollama_url_path(raw_path: str) -> str:
+    """Decode and normalize an Ollama URL path, rejecting backslashes and NUL bytes."""
+    decoded = raw_path
+    for _ in range(3):
+        nxt = unquote(decoded)
+        if nxt == decoded:
+            break
+        decoded = nxt
+    if "\\" in raw_path or "\\" in decoded or "\x00" in decoded:
+        raise refused_error(
+            "PILOT_B_NON_LOOPBACK_URL",
+            f"REFUSED: Invalid path characters in Ollama URL path {raw_path!r}.",
+            f"Use {DEFAULT_OLLAMA_BASE_URL} with clean POSIX paths.",
+        )
+    if not decoded or decoded == "/":
+        return ""
+    normed = posixpath.normpath(decoded)
+    if not normed.startswith("/"):
+        normed = "/" + normed
+    return "" if normed == "/" else normed
+
+
+def is_forbidden_ollama_pull_url(url: str) -> bool:
+    """Return True if `url` resolves (after percent-decoding and POSIX normalization) to `/api/pull`."""
+    if not isinstance(url, str):
+        return False
+    try:
+        parsed = urlparse(url.strip())
+        norm_path = normalize_ollama_url_path(parsed.path or "")
+    except Exception:
+        return "/api/pull" in url.lower().replace("\\", "/")
+    return norm_path == "/api/pull" or norm_path.startswith("/api/pull/")
+
+
+def require_loopback_ollama_url(url: str, *, allow_endpoint_path: bool = False) -> str:
     """Enforce interlock #140: only plain http://127.0.0.1:<port> on the loopback is permitted."""
     raw = url.strip() if isinstance(url, str) else ""
+    if not raw or any(ch.isspace() or ord(ch) < 32 for ch in raw):
+        raise refused_error(
+            "PILOT_B_NON_LOOPBACK_URL",
+            f"REFUSED: Ollama endpoint must be plain http://{LOOPBACK_HOST}:<port> on the loopback, got {url!r}.",
+            f"Use {DEFAULT_OLLAMA_BASE_URL} (or a loopback tunnel port on {LOOPBACK_HOST}).",
+        )
     try:
         parsed = urlparse(raw)
         port = parsed.port
@@ -629,15 +728,39 @@ def require_loopback_ollama_url(url: str) -> str:
         or parsed.scheme != "http"
         or parsed.hostname != LOOPBACK_HOST
         or port is None
+        or port < 1
+        or port > 65535
         or parsed.username is not None
         or parsed.password is not None
+        or "@" in (parsed.netloc or "")
+        or bool(parsed.params or parsed.query or parsed.fragment)
     ):
         raise refused_error(
             "PILOT_B_NON_LOOPBACK_URL",
             f"REFUSED: Ollama endpoint must be plain http://{LOOPBACK_HOST}:<port> on the loopback, got {url!r}.",
             f"Use {DEFAULT_OLLAMA_BASE_URL} (or a loopback tunnel port on {LOOPBACK_HOST}).",
         )
-    return raw.rstrip("/")
+    norm_path = normalize_ollama_url_path(parsed.path or "")
+    if norm_path == "/api/pull" or norm_path.startswith("/api/pull/"):
+        raise refused_error(
+            "PILOT_B_OLLAMA_PULL_FORBIDDEN",
+            f"REFUSED: Auto-pull endpoint '/api/pull' is forbidden ({url!r}).",
+            "Pull pinned models manually with 'ollama pull <tag>' before running Pilot B.",
+        )
+    raw_decoded_segments = [seg for seg in unquote(parsed.path or "").split("/") if seg]
+    if ".." in raw_decoded_segments or "." in raw_decoded_segments:
+        raise refused_error(
+            "PILOT_B_NON_LOOPBACK_URL",
+            f"REFUSED: Dot-segment path traversal is forbidden in loopback Ollama URL {url!r}.",
+            f"Use {DEFAULT_OLLAMA_BASE_URL} without dot-segment paths.",
+        )
+    if not allow_endpoint_path and norm_path:
+        raise refused_error(
+            "PILOT_B_NON_LOOPBACK_URL",
+            f"REFUSED: Ollama base URL must not carry a path ({norm_path!r}), got {url!r}.",
+            f"Use {DEFAULT_OLLAMA_BASE_URL} (or a loopback tunnel port on {LOOPBACK_HOST}).",
+        )
+    return f"http://{LOOPBACK_HOST}:{port}{norm_path}"
 
 
 def default_ollama_http_transport(
@@ -645,8 +768,8 @@ def default_ollama_http_transport(
     url: str,
     body: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Default loopback-only HTTP transport for Ollama `/api/tags` and `/api/chat`."""
-    require_loopback_ollama_url(url)
+    """Default loopback-only HTTP transport for Ollama `/api/tags` and `/api/chat` (proxy-free, redirect-refusing)."""
+    canonical_url = require_loopback_ollama_url(url, allow_endpoint_path=True)
     data = (
         json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode(
             "utf-8"
@@ -657,14 +780,24 @@ def default_ollama_http_transport(
     headers = {"Accept": "application/json"}
     if data is not None:
         headers["Content-Type"] = "application/json"
-    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    req = urllib.request.Request(canonical_url, data=data, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=600) as resp:  # noqa: S310 - loopback verified above
+        with _LOOPBACK_OPENER.open(req, timeout=600) as resp:
             raw_bytes = resp.read()
+    except urllib.error.HTTPError as exc:
+        try:
+            exc.close()
+        except OSError:
+            pass
+        raise refused_error(
+            "PILOT_B_OLLAMA_HTTP_ERROR",
+            f"Loopback Ollama request failed ({method} {canonical_url}): {exc}",
+            "Ensure local Ollama is running on 127.0.0.1:11434.",
+        ) from exc
     except (urllib.error.URLError, OSError) as exc:
         raise refused_error(
             "PILOT_B_OLLAMA_HTTP_ERROR",
-            f"Loopback Ollama request failed ({method} {url}): {exc}",
+            f"Loopback Ollama request failed ({method} {canonical_url}): {exc}",
             "Ensure local Ollama is running on 127.0.0.1:11434.",
         ) from exc
 
