@@ -1216,7 +1216,9 @@ def test_fix1_item7_logprob_mass_guard_refuses_non_pilot_40b_part(tmp_path: Path
         bakeoff_judge.check_bakeoff_logprob_mass(judge_dir)
     assert exc_unlisted.value.code == "BAKEOFF_LOGPROB_MASS_PART_FORBIDDEN"
 
-    rc_bad = run_cli(["bakeoff-logprob-mass", "--judge-dir", str(judge_dir), "--part-id", "bakeoff-d-t10-anchored-sealed"])
+    rc_missing_dir = run_cli(["bakeoff-logprob-mass", "--judge-dir", str(judge_dir), "--part-id", "bakeoff-d-t10-anchored-sealed"])
+    assert rc_missing_dir == 2
+    rc_bad = run_cli(["bakeoff-logprob-mass", "--judge-dir", str(judge_dir), "--part-id", "bakeoff-d-t10-anchored-sealed", "--part-dir", str(pilot_dir)])
     assert rc_bad == 1
     rc_ok_no_out = run_cli(["bakeoff-logprob-mass", "--judge-dir", str(judge_dir), "--part-dir", str(pilot_dir)])
     assert rc_ok_no_out == 0
@@ -2342,9 +2344,10 @@ def test_logprob_mass_cli_is_keyed_on_the_pinned_pilot_identity(tmp_path: Path, 
     run_bakeoff_judge(part_dir=part_dir, output_dir=judge_dir, judge="mu-judge", fake_transport=True)
     pilot_dir = _pinned_pilot_part_dir(tmp_path, monkeypatch)
     base = ["bakeoff-logprob-mass", "--judge-dir", str(judge_dir)]
-    assert run_cli([*base, "--part-id", "pilot-40b"]) == 1
+    assert run_cli(base) == 2
+    assert run_cli([*base, "--part-id", "pilot-40b"]) == 2
     assert run_cli([*base, "--part-id", "pilot-40b", "--part-dir", str(pilot_dir)]) == 1
-    assert run_cli([*base, "--part-id", "bakeoff-d-t10-sealed"]) == 1
+    assert run_cli([*base, "--part-id", "bakeoff-d-t10-sealed"]) == 2
     out = tmp_path / "mass.json"
     assert run_cli([*base, "--part-id", "bakeoff-d-t10-sealed", "--part-dir", str(pilot_dir), "--out", str(out)]) == 0
     doc = json.loads(out.read_text(encoding="utf-8"))

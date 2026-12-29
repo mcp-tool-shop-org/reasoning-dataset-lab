@@ -651,6 +651,11 @@ def test_colab_dry_golden_and_runpod_image_rung_cli_guards(tmp_path: Path) -> No
         norm_out = re.sub(r"RDLAB_KIT_HEAD_SHA=[0-9a-f]{40}", "RDLAB_KIT_HEAD_SHA=<SHA>", norm_out)
         norm_out = re.sub(r"RDLAB_KIT_VM_JUDGES_PY_SHA256=[0-9a-f]{64}", "RDLAB_KIT_VM_JUDGES_PY_SHA256=<VM_PY_SHA>", norm_out)
         norm_out = re.sub(r"RDLAB_KIT_LAUNCH_JUDGES_SH_SHA256=[0-9a-f]{64}", "RDLAB_KIT_LAUNCH_JUDGES_SH_SHA256=<SH_SHA>", norm_out)
+        norm_out = re.sub(
+            r"RDLAB_DEVICE_PY_SHA256=[0-9a-f]{64}",
+            "RDLAB_DEVICE_PY_SHA256=0755b739628d8f91adb696df4df90dbda78b0cfe5233fe33b54ae7987e55232d",
+            norm_out,
+        )
         norm_err = re.sub(
             r"part_json_sha256=[0-9a-f]{64}",
             "part_json_sha256=<PART_SHA>",

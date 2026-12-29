@@ -21,6 +21,7 @@ import random
 import secrets
 import statistics
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -575,6 +576,19 @@ def _default_fetch_ollama_manifest(ollama_tag: str) -> tuple[bytes, dict[str, st
     else:
         name, tag = ollama_tag, "latest"
     url = f"{OLLAMA_REGISTRY_BASE_URL}/{name}/manifests/{tag}"
+    parsed = urllib.parse.urlsplit(url)
+    if (
+        parsed.scheme != "https"
+        or parsed.hostname != "registry.ollama.ai"
+        or parsed.username is not None
+        or parsed.password is not None
+        or bool(parsed.query or parsed.fragment)
+    ):
+        raise refused_error(
+            "PILOT_B_LIVE_REGISTRY_ERROR",
+            f"Invalid Ollama registry manifest URL for '{ollama_tag}' ({url!r}).",
+            "Use a clean Ollama model tag against https://registry.ollama.ai.",
+        )
     req = urllib.request.Request(
         url,
         headers={
@@ -583,10 +597,20 @@ def _default_fetch_ollama_manifest(ollama_tag: str) -> tuple[bytes, dict[str, st
         },
     )
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
+        with urllib.request.urlopen(req, timeout=15) as resp:  # noqa: S310 - HTTPS registry.ollama.ai verified above
             raw_bytes = resp.read()
             headers = {k.lower(): v for k, v in resp.headers.items()}
             return raw_bytes, headers
+    except urllib.error.HTTPError as exc:
+        try:
+            exc.close()
+        except OSError:
+            pass
+        raise refused_error(
+            "PILOT_B_LIVE_REGISTRY_ERROR",
+            f"Failed to query live Ollama registry for '{ollama_tag}' ({url}): {exc}",
+            "Check network access to registry.ollama.ai and verify the model tag exists.",
+        ) from exc
     except urllib.error.URLError as exc:
         raise refused_error(
             "PILOT_B_LIVE_REGISTRY_ERROR",

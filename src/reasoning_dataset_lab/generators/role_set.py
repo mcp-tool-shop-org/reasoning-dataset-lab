@@ -70,7 +70,7 @@ def validate_shortcut_join(trait: str, wrong_family: str) -> str | None:
         raise refused_error(
             "MAP_UNREGISTERED_TRAIT_WRONG_FAMILY",
             f"Shortcut '{joined}' is not registered in role_set.generate.shortcuts.REGISTRY "
-            f"(src/role_set/generate/shortcuts.py:21-29@d29499f).",
+            f"(src/role_set/generate/shortcuts.py:21-43@d29499f).",
             f"Use a (trait, wrong_family) pair registered in REGISTRY ({registered}) or 'none'.",
         )
     return joined

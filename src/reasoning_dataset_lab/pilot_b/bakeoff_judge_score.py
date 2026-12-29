@@ -175,6 +175,14 @@ FORBIDDEN_PUBLIC_SUMMARY_KEYS: frozenset[str] = frozenset(
         "value_set_id",
         "prompt_sha256",
         "scored_rows",
+        "key",
+        "gold_label",
+        "expected_verdict",
+        "target_line",
+        "shuffle_seed",
+        "table_secret",
+        "commitment_key",
+        "item_id",
     }
 )
 
@@ -270,7 +278,7 @@ def verify_outputs_closed(judge_output_dir: Path) -> dict[str, Any]:
         raise refused_error(
             "BAKEOFF_SCORE_OUTPUTS_NOT_CLOSED",
             f"Missing '{closed_path}'; scoring refuses to run before outputs are closed.",
-            "Run 'rdlab bakeoff-judge --outputs-closed' before running 'rdlab bakeoff-judge-score'.",
+            "Run 'rdlab bakeoff-judge --output-dir <dir> --outputs-closed' before running 'rdlab bakeoff-judge-score'.",
         )
 
     try:

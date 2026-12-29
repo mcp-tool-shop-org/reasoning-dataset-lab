@@ -8,24 +8,33 @@ from typing import Any
 
 _CUDA_INDEX_DEVICE_RE: re.Pattern[str] = re.compile(r"cuda:(?:0|[1-9][0-9]*)")
 
-_PROXY_TOKEN_RE = re.compile(r"(colab-runtime-proxy-token=)[^ \"'&;,)\]}]+")
+_PROXY_TOKEN_RE = re.compile(
+    r'((?:x-)?colab-runtime-proxy-token"?\s*[:=]\s*"?)(?!\[REDACTED\])[^\s"\'&;,)\]}]+',
+    re.IGNORECASE,
+)
 _BEARER_TOKEN_RE = re.compile(
-    r"(Bearer\s+)[A-Za-z0-9._~+/=-]+", re.IGNORECASE
+    r"(Bearer\s+)(?!\[REDACTED\])[A-Za-z0-9._~+/=-]+", re.IGNORECASE
 )
 _OAUTH_YA29_RE = re.compile(r"ya29\.[A-Za-z0-9._-]+")
 _OAUTH_REFRESH_RE = re.compile(r"1//[A-Za-z0-9._-]+")
 _OAUTH_KV_RE = re.compile(
-    r"((?:access_token|refresh_token|id_token|client_secret)\s*[=:]\s*[\"']?)[A-Za-z0-9._~+/=-]+",
+    r'("?(?:access_token|refresh_token|id_token|client_secret|oauth_token)"?\s*[=:]\s*["\']?)(?!\[REDACTED\])[^\s"\',;}]+',
     re.IGNORECASE,
 )
 _JWT_RE = re.compile(
     r"eyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}"
 )
 _HF_TOKEN_RE = re.compile(
-    r"\bhf_(?!(?:home|cache|low|match)\b)[A-Za-z0-9]{6,}\b"
+    r"\bhf_(?!\[REDACTED\]|(?:home|cache|low|match)\b)[A-Za-z0-9]{6,}\b"
 )
 _HF_ENV_RE = re.compile(
     r"((?:HF_TOKEN(?:_[A-Za-z0-9_]+)?|HUGGING_FACE_HUB_TOKEN)=)[^ \"'\n;]+"
+)
+_GITHUB_TOKEN_RE = re.compile(
+    r"(?<![A-Za-z0-9_])(gh[pousr]_|github_pat_)(?!\[REDACTED\])[A-Za-z0-9_]{16,}"
+)
+_RUNPOD_TOKEN_RE = re.compile(
+    r"(?<![A-Za-z0-9_])rpa_(?!\[REDACTED\])[A-Za-z0-9_]{12,}\b"
 )
 
 
@@ -39,6 +48,8 @@ def scrub_device_text(text: str) -> str:
     out = _JWT_RE.sub("[REDACTED_JWT]", out)
     out = _HF_TOKEN_RE.sub("hf_[REDACTED]", out)
     out = _HF_ENV_RE.sub(r"\1[REDACTED]", out)
+    out = _GITHUB_TOKEN_RE.sub(r"\1[REDACTED]", out)
+    out = _RUNPOD_TOKEN_RE.sub("rpa_[REDACTED]", out)
     return out
 
 

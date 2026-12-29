@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import os
 import random
 import re
 import secrets
@@ -2122,8 +2123,14 @@ def _verify_known_leaks(part_dir: Path, keys_sealed_path: Path, extra_public_fil
             "Provide the path to keys.sealed.jsonl.",
         )
 
-    # Ensure keys.sealed.jsonl is not inside the public part directory
-    if (part_dir / "keys.sealed.jsonl").exists() or keys_sealed_path.resolve().parent == part_dir.resolve():
+    # Ensure keys.sealed.jsonl is not inside the public part directory (including nested dirs or symlinks)
+    resolved_part_dir = part_dir.resolve()
+    abs_part_dir = Path(os.path.abspath(part_dir))
+    if (
+        (part_dir / "keys.sealed.jsonl").exists()
+        or keys_sealed_path.resolve().is_relative_to(resolved_part_dir)
+        or Path(os.path.abspath(keys_sealed_path)).is_relative_to(abs_part_dir)
+    ):
         raise refused_error(
             "PILOT_B_SEALED_KEYS_IN_PUBLIC_PART",
             f"keys.sealed.jsonl was found inside public part directory '{part_dir}'.",
@@ -2150,8 +2157,7 @@ def _verify_known_leaks(part_dir: Path, keys_sealed_path: Path, extra_public_fil
             )
 
     keys_rows = _jsonl_rows(keys_sealed_path)
-    if str(store.get("part_id", "")).startswith("bakeoff"):
-        check_items_not_in_key_order(keys_rows)
+    check_items_not_in_key_order(keys_rows)
     metrics_rows = _jsonl_rows(metrics_path)
     key_ids = [str(r["id"]) for r in keys_rows]
     if [str(r["id"]) for r in metrics_rows] != key_ids:

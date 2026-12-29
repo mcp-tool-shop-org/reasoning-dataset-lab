@@ -601,12 +601,27 @@ def check_output_dir_outside_repo(output_dir: Path, *, repo_root: Path | None = 
 
 
 _DEVICE_SCRUB_RE: re.Pattern[str] = re.compile(
-    r"(?:hf_[A-Za-z0-9]{10,}|ya29\.[A-Za-z0-9._-]+|eyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,})"
+    r"(?:hf_[A-Za-z0-9]{10,}|ya29\.[A-Za-z0-9._-]+|1//[A-Za-z0-9._-]+|eyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}|(?<![A-Za-z0-9_])rpa_[A-Za-z0-9_]{12,}\b|(?<![A-Za-z0-9_])(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{16,})"
+)
+_DEVICE_BEARER_SCRUB_RE: re.Pattern[str] = re.compile(
+    r"(Bearer\s+)(?!<REDACTED>|\[REDACTED\])[A-Za-z0-9._~+/=-]+",
+    re.IGNORECASE,
+)
+_DEVICE_OAUTH_KV_SCRUB_RE: re.Pattern[str] = re.compile(
+    r'("?(?:access_token|refresh_token|id_token|client_secret|oauth_token)"?\s*[:=]\s*"?)(?!<REDACTED>|\[REDACTED\])[^\s"\',;}]+',
+    re.IGNORECASE,
+)
+_DEVICE_PROXY_SCRUB_RE: re.Pattern[str] = re.compile(
+    r'((?:x-)?colab-runtime-proxy-token"?\s*[:=]\s*"?)(?!<REDACTED>|\[REDACTED\])[^\s"\'&;,)\]}]+',
+    re.IGNORECASE,
 )
 
 
 def _scrub_device_error_text(text: str) -> str:
-    return _DEVICE_SCRUB_RE.sub("<REDACTED>", text)
+    out = _DEVICE_PROXY_SCRUB_RE.sub(r"\1<REDACTED>", text)
+    out = _DEVICE_BEARER_SCRUB_RE.sub(r"\1<REDACTED>", out)
+    out = _DEVICE_OAUTH_KV_SCRUB_RE.sub(r"\1<REDACTED>", out)
+    return _DEVICE_SCRUB_RE.sub("<REDACTED>", out)
 
 
 def query_gpu_vram_peak_mib() -> int:
@@ -762,9 +777,28 @@ def resolve_items_jsonl_path(part_dir_or_file: Path) -> Path:
     )
 
 
+def _collect_forbidden_input_keys_recursive(
+    node: Any,
+    *,
+    is_root: bool = False,
+) -> list[str]:
+    """Recursively collect any forbidden input keys across nested dicts and lists."""
+    found: set[str] = set()
+    if isinstance(node, Mapping):
+        for raw_k, val in node.items():
+            key_str = str(raw_k)
+            if key_str in FORBIDDEN_INPUT_KEYS or (not is_root and key_str == "triad_id"):
+                found.add(key_str)
+            found.update(_collect_forbidden_input_keys_recursive(val, is_root=False))
+    elif isinstance(node, Sequence) and not isinstance(node, (str, bytes, bytearray)):
+        for elem in node:
+            found.update(_collect_forbidden_input_keys_recursive(elem, is_root=False))
+    return sorted(found)
+
+
 def _check_input_row_stop_rule(row: Mapping[str, Any], *, line_no: int) -> tuple[str, ...]:
-    """Halt immediately if an input row carries any key, class, or unsealed/injected `triad_id`."""
-    present_forbidden = sorted(k for k in row.keys() if str(k) in FORBIDDEN_INPUT_KEYS)
+    """Halt immediately if an input row (or any nested dict/list inside it) carries any key, class, or unsealed/injected `triad_id`."""
+    present_forbidden = _collect_forbidden_input_keys_recursive(row, is_root=True)
     if present_forbidden:
         raise refused_error(
             "BAKEOFF_JUDGE_FORBIDDEN_INPUT_FIELD",

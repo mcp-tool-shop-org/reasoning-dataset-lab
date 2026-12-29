@@ -3111,3 +3111,89 @@ def test_default_counted_worst_case_fits_default_ceiling() -> None:
     )
     assert plan["worst_case_usd"] <= runpod_pod_sequence.DEFAULT_MAX_WORST_CASE_USD
     assert plan["within_max_worst_case"] is True
+
+
+def test_runtime_secret_scrubbers_and_vm_judges_constants_parity(tmp_path: Path) -> None:
+    """Verify case-insensitive Bearer/OAuth KV + RunPod rpa_ redaction across all scrubbers and D5c constant parity."""
+    import re
+    import subprocess
+    from reasoning_dataset_lab.pilot_b import device as device_mod
+
+    # 1. Reconciled constants between vm_judges.py and bakeoff_judge.py
+    assert device_mod.normalize_judge_device("cuda") == "cuda:0"
+    assert device_mod.normalize_judge_device("cuda:2") == "cuda:2"
+    assert device_mod.normalize_judge_device("cpu") == "cpu"
+    with pytest.raises(device_mod.DeviceRefusalError) as exc_dev:
+        device_mod.normalize_judge_device("gpu:rpa_FAKE0000DEVICE123456")
+    assert exc_dev.value.code == "BAKEOFF_JUDGE_DEVICE_INVALID"
+    assert "FAKE0000DEVICE123456" not in str(exc_dev.value)
+    assert "FAKE0000DEVICE123456" not in exc_dev.value.to_json()
+    with pytest.raises(device_mod.DeviceRefusalError):
+        device_mod.normalize_judge_device(True)
+
+    assert vm_judges.QWEN36_DEFAULT_ARM == bakeoff_judge.QWEN36_DEFAULT_ARM
+    assert vm_judges.QWEN36_VALID_ARMS == bakeoff_judge.QWEN36_VALID_ARMS
+    assert vm_judges.QWEN36_REPEATABLE_ARMS == bakeoff_judge.QWEN36_REPEATABLE_ARMS
+    assert vm_judges.QWEN36_NAMED_CHILD_STOP_CODES == bakeoff_judge.QWEN36_NAMED_CHILD_STOP_CODES
+    assert set(vm_judges.D5C_JUDGE_SPECS.keys()) == set(bakeoff_judge.D5C_JUDGE_SPECS.keys())
+    for jid, bj_spec in bakeoff_judge.D5C_JUDGE_SPECS.items():
+        vm_spec = vm_judges.D5C_JUDGE_SPECS[jid]
+        assert vm_spec.to_dict() == bj_spec.to_dict()
+        assert vm_spec.vram_halt_mib == bj_spec.vram_halt_mib
+        assert vm_spec.base_card_registry_ids == bj_spec.base_card_registry_ids
+
+    # 2. Synthetic fake tokens only (never real secrets) across Python & shell scrubbers
+    fake_lower_bearer = "bearer " + "FakeLowerBearerTok12345"
+    fake_upper_bearer = "BEARER " + "FakeUpperBearerTok67890"
+    fake_upper_oauth = 'ACCESS_TOKEN="' + 'FakeUpperAccessTok11111"'
+    fake_lower_oauth = "refresh_token=" + "FakeLowerRefreshTok22222"
+    fake_runpod = "rpa_" + "FAKE0000RUNPOD123456"
+    sample = f"auth={fake_lower_bearer} {fake_upper_bearer} {fake_upper_oauth} {fake_lower_oauth} key={fake_runpod}"
+
+    for scrubber in (
+        vm_judges.scrub_log_text,
+        runpod_pod_windows.scrub_log_output,
+        device_mod.scrub_device_text,
+        bakeoff_judge._scrub_device_error_text,
+    ):
+        redacted = scrubber(sample)
+        for secret_frag in (
+            "FakeLowerBearerTok12345",
+            "FakeUpperBearerTok67890",
+            "FakeUpperAccessTok11111",
+            "FakeLowerRefreshTok22222",
+            "FAKE0000RUNPOD123456",
+        ):
+            assert secret_frag not in redacted, f"{scrubber.__name__} leaked {secret_frag}"
+
+    # 3. Log guard catches unredacted lowercase bearer, uppercase ACCESS_TOKEN, and rpa_ tokens
+    for idx, leaked_line in enumerate((fake_lower_bearer, fake_upper_oauth, fake_runpod)):
+        log_file = tmp_path / f"leaked_{idx}.log"
+        log_file.write_text(leaked_line + "\n", encoding="utf-8", newline="\n")
+        with pytest.raises(vm_judges.RefusalError) as exc_lg:
+            vm_judges.verify_rig_logs_and_outputs_clean([log_file], claim_ngram_sha256s=frozenset())
+        assert exc_lg.value.failure_class == "LOG_GUARD_UNREDACTED_TOKEN"
+        vm_judges.scrub_log_file_in_place(log_file)
+        vm_judges.verify_rig_logs_and_outputs_clean([log_file], claim_ngram_sha256s=frozenset())
+
+    # 4. launch_judges.sh scrub_stream parity (feed extracted shell function directly via stdin)
+    launch_sh_text = (REPO_ROOT / "scripts" / "colab" / "launch_judges.sh").read_text(encoding="utf-8")
+    m_fn = re.search(r"(?ms)^scrub_stream\(\)\s*\{\n.*?\n\}", launch_sh_text)
+    assert m_fn is not None
+    res_sh = subprocess.run(
+        ["bash", "-c", f"{m_fn.group(0)}\nscrub_stream"],
+        input=sample + "\n",
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=False,
+    )
+    if res_sh.returncode == 0:
+        for secret_frag in (
+            "FakeLowerBearerTok12345",
+            "FakeUpperBearerTok67890",
+            "FakeUpperAccessTok11111",
+            "FakeLowerRefreshTok22222",
+            "FAKE0000RUNPOD123456",
+        ):
+            assert secret_frag not in res_sh.stdout

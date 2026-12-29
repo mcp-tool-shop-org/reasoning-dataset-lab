@@ -2952,6 +2952,76 @@ def test_role_and_closure_class_shares_stay_exact_one_third_across_bakeoff_plan(
             assert round(counts[lbl] / tot, 4) == 0.3333
 
 
+def test_verify_v3_value_sets_enforces_review_queue_sha256_and_nonempty_manifest_prefix(
+    tmp_path: Path,
+) -> None:
+    import hashlib
+
+    from reasoning_dataset_lab.pilot_b.bakeoff_part import (
+        GpuGuardMonitor,
+        default_v3_review_queue_path,
+        resolve_owned_ollama_halt_pid,
+    )
+
+    # 1. Empty, whitespace-only, or non-hex expected_manifest_sha256_prefix must fail closed
+    for bad_prefix in ("", "   ", "\t\n", "not-hex-prefix"):
+        with pytest.raises(RdlabError) as exc_pref:
+            verify_and_load_v3_value_sets(expected_manifest_sha256_prefix=bad_prefix)
+        assert exc_pref.value.code == "BAKEOFF_INVALID_MANIFEST_SHA_PREFIX"
+
+    # 2. Invalid expected_review_queue_sha256 shape must fail closed
+    for bad_q_sha in ("", "   ", "abc123", "z" * 64):
+        with pytest.raises(RdlabError) as exc_q_fmt:
+            verify_and_load_v3_value_sets(expected_review_queue_sha256=bad_q_sha)
+        assert exc_q_fmt.value.code == "BAKEOFF_INVALID_REVIEW_QUEUE_SHA"
+
+    # 3. Tampered review_queue-v3.json must fail closed against EXPECTED_V3_REVIEW_QUEUE_SHA256
+    tampered_queue = tmp_path / "review_queue-v3-tampered.json"
+    orig_queue_text = default_v3_review_queue_path().read_text(encoding="utf-8")
+    tampered_queue.write_text(orig_queue_text + "\n", encoding="utf-8", newline="\n")
+    with pytest.raises(RdlabError) as exc_q_mismatch:
+        verify_and_load_v3_value_sets(review_queue_path=tampered_queue)
+    assert exc_q_mismatch.value.code == "BAKEOFF_REVIEW_QUEUE_SHA_MISMATCH"
+
+    # 4. Explicit expected_review_queue_sha256 override permits synthetic review-queue fixtures in tests
+    synthetic_sha = hashlib.sha256(tampered_queue.read_bytes()).hexdigest()
+    certified, queued, _ = verify_and_load_v3_value_sets(
+        review_queue_path=tampered_queue,
+        expected_review_queue_sha256=synthetic_sha,
+    )
+    assert len(certified) == 44
+    assert len(queued) == 6
+
+    # 5. GpuGuardMonitor.wrap_transport blocks normalized/encoded /api/pull variants; halt_pid validates loopback URL
+    mon = GpuGuardMonitor(
+        grant_id="grant-norm-pull",
+        vram_halt_mib=26_000,
+        vram_probe=lambda: 1000,
+        halt_pid=5261,
+        pid_killer=lambda _p: None,
+        records_path=tmp_path / "norm_pull.jsonl",
+    )
+    guarded = mon.wrap_transport(lambda _m, _u, _b=None: {})
+    for pull_variant in (
+        "http://127.0.0.1:11434/api//pull",
+        "http://127.0.0.1:11434/api/%70ull",
+        "http://127.0.0.1:11434/api/v1/../pull",
+    ):
+        with pytest.raises(RdlabError) as exc_pull_var:
+            guarded("POST", pull_variant, {"name": "qwen3.6:35b"})
+        assert exc_pull_var.value.code == "PILOT_B_OLLAMA_PULL_FORBIDDEN"
+
+    for bad_halt_url in ("http://127.0.0.1:0", "file:///tmp/x", "http://127.0.0.1:11434?x=1"):
+        with pytest.raises(RdlabError) as exc_halt_url:
+            resolve_owned_ollama_halt_pid(
+                ollama_base_url=bad_halt_url,
+                writer_tag="qwen3.6:35b",
+                process_table=[],
+            )
+        assert exc_halt_url.value.code == "PILOT_B_NON_LOOPBACK_URL"
+
+
+
 
 
 

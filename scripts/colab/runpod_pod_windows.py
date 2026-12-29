@@ -162,10 +162,8 @@ def _read_json_dict(path: Path) -> dict[str, Any] | None:
 
 
 def scrub_log_output(text: str) -> str:
-    """Redact proxy, OAuth, Bearer, HF, and RunPod keys from captured runner text."""
-    cleaned = vm_judges.scrub_log_text(text)
-    cleaned = re.sub(r"\brpa_[A-Za-z0-9]{12,}\b", "rpa_[REDACTED]", cleaned)
-    return cleaned
+    """Redact proxy, OAuth, Bearer, HF, GitHub, and RunPod keys from captured runner text."""
+    return vm_judges.scrub_log_text(text)
 
 
 def _count_nonempty_lines(path: Path) -> int:
@@ -1543,11 +1541,13 @@ def run_pod_window(
             or (vm_receipt or {}).get("failure_class")
             or f"VM_EXIT_{proc.returncode}"
         )
-        detail = str(
-            (vm_status or {}).get("reason")
-            or (vm_receipt or {}).get("reason")
-            or (proc.stderr or proc.stdout or "vm_judges failed").strip()[-500:]
-            or "vm_judges failed"
+        detail = scrub_log_output(
+            str(
+                (vm_status or {}).get("reason")
+                or (vm_receipt or {}).get("reason")
+                or (proc.stderr or proc.stdout or "vm_judges failed").strip()[-500:]
+                or "vm_judges failed"
+            )
         )
 
     per_arm, total_rows_after = _collect_per_arm_summary(resolved_out, arms=arm_list, multi_arm=multi_arm)
