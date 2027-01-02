@@ -3197,3 +3197,119 @@ def test_runtime_secret_scrubbers_and_vm_judges_constants_parity(tmp_path: Path)
             "FAKE0000RUNPOD123456",
         ):
             assert secret_frag not in res_sh.stdout
+
+
+def test_extract_tar_gz_accepts_valid_archive_and_rejects_malicious_members(tmp_path: Path) -> None:
+    import io
+    import tarfile
+
+    import runpod_pod_sequence
+
+    def _write_tar(tar_path: Path, entries: list[tuple[tarfile.TarInfo, bytes | None]]) -> None:
+        with tarfile.open(tar_path, "w:gz") as tf:
+            for info, payload in entries:
+                if payload is not None:
+                    info.size = len(payload)
+                    tf.addfile(info, io.BytesIO(payload))
+                else:
+                    tf.addfile(info)
+
+    def _file_entry(name: str, data: bytes = b"ok\n") -> tuple[tarfile.TarInfo, bytes]:
+        ti = tarfile.TarInfo(name=name)
+        ti.type = tarfile.REGTYPE
+        return ti, data
+
+    def _dir_entry(name: str) -> tuple[tarfile.TarInfo, None]:
+        ti = tarfile.TarInfo(name=name)
+        ti.type = tarfile.DIRTYPE
+        return ti, None
+
+    # 1. Valid archive with root dot entries, nested dirs, and ./-prefixed paths extracts cleanly.
+    valid_tar = tmp_path / "valid.tar.gz"
+    _write_tar(
+        valid_tar,
+        [
+            _dir_entry("."),
+            _dir_entry("./"),
+            _dir_entry("./."),
+            _dir_entry("win-01"),
+            _file_entry("win-01/summary.json", b'{"ok": true}\n'),
+            _file_entry("./win-01/nested/log.txt", b"hello\n"),
+        ],
+    )
+    valid_dst = tmp_path / "valid_out"
+    extracted = runpod_pod_sequence._extract_tar_gz(valid_tar, valid_dst)
+    assert "win-01/summary.json" in extracted
+    assert "./win-01/nested/log.txt" in extracted
+    assert (valid_dst / "win-01" / "summary.json").read_text(encoding="utf-8") == '{"ok": true}\n'
+    assert (valid_dst / "win-01" / "nested" / "log.txt").read_text(encoding="utf-8") == "hello\n"
+
+    # 2. Malicious path traversal / absolute / drive / NUL paths are rejected with zero partial files.
+    unsafe_paths = [
+        "/etc/passwd",
+        "/workspace/evil.txt",
+        "\\Windows\\evil.txt",
+        "\\\\server\\share\\evil.txt",
+        "C:/evil.txt",
+        "C:\\evil.txt",
+        "C:evil.txt",
+        "../escape.txt",
+        "a/../../escape.txt",
+        "a\\..\\..\\escape.txt",
+        "./../escape.txt",
+    ]
+    for idx, bad_name in enumerate(unsafe_paths):
+        bad_tar = tmp_path / f"bad_path_{idx}.tar.gz"
+        _write_tar(
+            bad_tar,
+            [
+                _file_entry("good_first.txt", b"must-not-extract\n"),
+                _file_entry(bad_name, b"evil\n"),
+            ],
+        )
+        dst_new = tmp_path / f"dst_path_{idx}"
+        with pytest.raises(runpod_pod_sequence.SequenceError, match="TAR_PATH_TRAVERSAL"):
+            runpod_pod_sequence._extract_tar_gz(bad_tar, dst_new)
+        assert not dst_new.exists(), f"Partial dir created for {bad_name!r}"
+
+    # NUL byte in member name (checked directly since PAX/USTAR headers strip/forbid NUL).
+    nul_member = tarfile.TarInfo(name="win-01/bad\x00name.txt")
+    nul_member.type = tarfile.REGTYPE
+    with pytest.raises(runpod_pod_sequence.SequenceError, match="TAR_PATH_TRAVERSAL"):
+        runpod_pod_sequence._validate_tar_member(nul_member, (tmp_path / "dst_nul").resolve())
+
+    # 3. Symlinks and hardlinks (both relative and escaping/absolute) are rejected with zero partial files.
+    link_cases = [
+        (tarfile.SYMTYPE, "win-01/sym_abs", "/etc/passwd"),
+        (tarfile.SYMTYPE, "win-01/sym_rel", "../../outside.txt"),
+        (tarfile.LNKTYPE, "win-01/hard_abs", "/etc/passwd"),
+        (tarfile.LNKTYPE, "win-01/hard_rel", "../outside.txt"),
+    ]
+    for idx, (ltype, name, linkname) in enumerate(link_cases):
+        ti = tarfile.TarInfo(name=name)
+        ti.type = ltype
+        ti.linkname = linkname
+        bad_tar = tmp_path / f"bad_link_{idx}.tar.gz"
+        _write_tar(bad_tar, [_file_entry("good_first.txt", b"no\n"), (ti, None)])
+        dst_existing = tmp_path / f"dst_link_{idx}"
+        dst_existing.mkdir()
+        with pytest.raises(runpod_pod_sequence.SequenceError, match="TAR_SYMLINK_FORBIDDEN"):
+            runpod_pod_sequence._extract_tar_gz(bad_tar, dst_existing)
+        assert list(dst_existing.iterdir()) == [], f"Partial file extracted for {name!r}"
+
+    # 4. Device and FIFO special members are rejected with zero partial files.
+    special_cases = [
+        (tarfile.CHRTYPE, "win-01/char_dev"),
+        (tarfile.BLKTYPE, "win-01/blk_dev"),
+        (tarfile.FIFOTYPE, "win-01/fifo_pipe"),
+    ]
+    for idx, (stype, name) in enumerate(special_cases):
+        ti = tarfile.TarInfo(name=name)
+        ti.type = stype
+        bad_tar = tmp_path / f"bad_special_{idx}.tar.gz"
+        _write_tar(bad_tar, [_file_entry("good_first.txt", b"no\n"), (ti, None)])
+        dst_special = tmp_path / f"dst_special_{idx}"
+        with pytest.raises(runpod_pod_sequence.SequenceError, match="TAR_SPECIAL_MEMBER_FORBIDDEN"):
+            runpod_pod_sequence._extract_tar_gz(bad_tar, dst_special)
+        assert not dst_special.exists(), f"Partial dir created for {name!r}"
+

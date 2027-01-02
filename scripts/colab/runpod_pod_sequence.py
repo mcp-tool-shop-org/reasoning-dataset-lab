@@ -65,6 +65,7 @@ POD_PRIOR_PROOF_TAR = "/workspace/prior_proof.tar.gz"
 POD_PRIOR_PARTIAL_TAR_FMT = "/workspace/prior_partial_{window_id}.tar.gz"
 
 _WIN_DRIVE_RE = re.compile(r"^[A-Za-z]:[/\\]")
+_TAR_WIN_DRIVE_RE = re.compile(r"^[A-Za-z]:")
 
 _RDLAB_TAR_EXCLUDES = frozenset(
     {
@@ -183,30 +184,64 @@ def _pack_named_dir_tar_gz(
     return dst_resolved
 
 
+def _validate_tar_member(member: tarfile.TarInfo, dst_resolved: Path) -> bool:
+    """Validate a tar member before extraction. Returns False for root dot entries."""
+    if member.issym() or member.islnk():
+        raise SequenceError(
+            "TAR_SYMLINK_FORBIDDEN",
+            f"Refusing symlink/hardlink tar member {member.name!r}",
+        )
+    if member.isdev() or not (member.isfile() or member.isdir()):
+        raise SequenceError(
+            "TAR_SPECIAL_MEMBER_FORBIDDEN",
+            f"Refusing non-regular tar member {member.name!r}",
+        )
+    raw_name = member.name
+    if not raw_name or raw_name in (".", "./"):
+        return False
+    if "\x00" in raw_name or raw_name.startswith(("/", "\\")) or _TAR_WIN_DRIVE_RE.match(raw_name):
+        raise SequenceError(
+            "TAR_PATH_TRAVERSAL",
+            f"Refusing unsafe tar member path {raw_name!r}",
+        )
+    parts = re.split(r"[/\\]", raw_name)
+    if ".." in parts:
+        raise SequenceError(
+            "TAR_PATH_TRAVERSAL",
+            f"Refusing unsafe tar member path {raw_name!r}",
+        )
+    rel = raw_name
+    while rel.startswith("./"):
+        rel = rel[2:]
+    if not rel or rel == ".":
+        return False
+    target = (dst_resolved / rel).resolve()
+    if target != dst_resolved and dst_resolved not in target.parents:
+        raise SequenceError(
+            "TAR_PATH_TRAVERSAL",
+            f"Refusing unsafe tar member path {raw_name!r}",
+        )
+    try:
+        tarfile.data_filter(member, str(dst_resolved))
+    except tarfile.FilterError as exc:
+        raise SequenceError(
+            "TAR_UNSAFE_MEMBER",
+            f"Refusing tar member {raw_name!r}: {exc}",
+        ) from exc
+    return True
+
+
 def _extract_tar_gz(tar_path: Path, dst_dir: Path) -> list[str]:
     dst_resolved = Path(dst_dir).resolve()
-    dst_resolved.mkdir(parents=True, exist_ok=True)
     extracted: list[str] = []
     with tarfile.open(tar_path, "r:gz") as tf:
+        validated: list[tarfile.TarInfo] = []
         for member in tf.getmembers():
-            rel = member.name.lstrip("./")
-            if not rel:
-                continue
-            target = (dst_resolved / rel).resolve()
-            if target != dst_resolved and dst_resolved not in target.parents:
-                raise SequenceError(
-                    "TAR_PATH_TRAVERSAL",
-                    f"Refusing unsafe tar member path {member.name!r}",
-                )
-            if member.issym() or member.islnk():
-                raise SequenceError(
-                    "TAR_SYMLINK_FORBIDDEN",
-                    f"Refusing symlink/hardlink tar member {member.name!r}",
-                )
-        for member in tf.getmembers():
-            if not member.name or member.name in (".", "./"):
-                continue
-            tf.extract(member, path=dst_resolved)
+            if _validate_tar_member(member, dst_resolved):
+                validated.append(member)
+        dst_resolved.mkdir(parents=True, exist_ok=True)
+        for member in validated:
+            tf.extract(member, path=dst_resolved, filter="data")
             extracted.append(member.name)
     return extracted
 
